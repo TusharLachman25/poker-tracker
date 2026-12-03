@@ -1,7 +1,9 @@
 /**
  * The phone itself, at the table: a sound and a buzz when it's your turn,
- * and keeping the screen on while you're sitting down.
+ * the sounds of cards and chips, and keeping the screen on while you're
+ * sitting down.
  */
+import type { SfxKind } from './fx';
 
 // --- Sound -----------------------------------------------------------------
 
@@ -107,6 +109,102 @@ export function chime(kind: 'turn' | 'hurry'): void {
     },
     () => {},
   );
+}
+
+// --- Sounds of the table -----------------------------------------------------
+
+let noise: AudioBuffer | null = null;
+
+/** Half a second of white noise, made once: what card and chip sounds are cut from. */
+function noiseBuffer(c: AudioContext): AudioBuffer {
+  if (!noise || noise.sampleRate !== c.sampleRate) {
+    noise = c.createBuffer(1, Math.floor(c.sampleRate * 0.5), c.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  return noise;
+}
+
+/** A burst of filtered noise: a flick, a click, a swish. */
+function burst(at: number, length: number, volume: number, type: BiquadFilterType, freq: number, q = 1, sweepTo?: number): void {
+  if (!ctx) return;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer(ctx);
+  const filter = ctx.createBiquadFilter();
+  filter.type = type;
+  filter.frequency.setValueAtTime(freq, at);
+  if (sweepTo) filter.frequency.exponentialRampToValueAtTime(sweepTo, at + length);
+  filter.Q.value = q;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(volume, at + Math.min(0.006, length / 3));
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  src.connect(filter).connect(gain).connect(ctx.destination);
+  // From a different place in the noise each time, so no two sound alike.
+  src.start(at, Math.random() * 0.3);
+  src.stop(at + length + 0.02);
+}
+
+/** A short pitched tap: a chip's ring, a knuckle on the table. */
+function tap(at: number, freq: number, length: number, volume: number, drop = 1): void {
+  if (!ctx) return;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, at);
+  if (drop !== 1) osc.frequency.exponentialRampToValueAtTime(freq * drop, at + length);
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(volume, at + 0.003);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(at);
+  osc.stop(at + length + 0.02);
+}
+
+/**
+ * Cards and chips, under the same switch as the turn chime. These go with
+ * what's on screen, so unlike the chime they never wait for the sound to
+ * come back: if it isn't running, they're skipped.
+ */
+export function sfx(kind: SfxKind): void {
+  if (!soundEnabled() || !ctx || ctx.state !== 'running') return;
+  try {
+    const t = ctx.currentTime + 0.005;
+    switch (kind) {
+      case 'deal': // a card skimming across the felt
+        burst(t, 0.07, 0.22, 'bandpass', 2400, 0.9, 900);
+        break;
+      case 'flip': // a card turned over
+        burst(t, 0.035, 0.2, 'highpass', 2600, 0.7);
+        break;
+      case 'chip': // two chips clacking together
+        burst(t, 0.018, 0.25, 'bandpass', 4200, 6);
+        tap(t, 3100, 0.05, 0.05);
+        burst(t + 0.05, 0.016, 0.18, 'bandpass', 3800, 6);
+        break;
+      case 'chips': // a stack pushed in
+        for (const [dt, f] of [[0, 4300], [0.035, 3700], [0.07, 4600], [0.11, 3900], [0.16, 4100]]) {
+          burst(t + dt, 0.018, 0.2, 'bandpass', f, 6);
+        }
+        break;
+      case 'check': // two knocks on the table
+        tap(t, 150, 0.09, 0.45, 0.6);
+        burst(t, 0.03, 0.12, 'lowpass', 700);
+        tap(t + 0.12, 150, 0.09, 0.4, 0.6);
+        burst(t + 0.12, 0.03, 0.1, 'lowpass', 700);
+        break;
+      case 'fold': // cards slid away
+        burst(t, 0.18, 0.12, 'bandpass', 1500, 0.8, 500);
+        break;
+      case 'win': // a bright little run up
+        note(t, 1046.5, 0.12, 0.1);
+        note(t + 0.09, 1318.5, 0.12, 0.1);
+        note(t + 0.18, 1568, 0.22, 0.1);
+        break;
+    }
+  } catch {
+    // A sound that can't play is no loss.
+  }
 }
 
 /** A buzz, where the phone allows it (Android does; iPhones don't). */

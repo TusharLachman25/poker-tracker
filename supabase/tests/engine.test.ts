@@ -614,9 +614,9 @@ describe('who can see and do what', () => {
     );
     // Exactly the calls the app makes, and nothing else.
     expect(fns.map((f) => f.name).sort()).toEqual([
-      'poker_act', 'poker_claim_host', 'poker_create', 'poker_deal', 'poker_end', 'poker_leave',
-      'poker_list', 'poker_pause', 'poker_pre_action', 'poker_rebuy', 'poker_settings', 'poker_show',
-      'poker_sit', 'poker_sit_out', 'poker_view', 'poker_vote',
+      'poker_act', 'poker_call_clock', 'poker_claim_host', 'poker_create', 'poker_deal', 'poker_end',
+      'poker_extend', 'poker_leave', 'poker_list', 'poker_pause', 'poker_pre_action', 'poker_rebuy',
+      'poker_settings', 'poker_show', 'poker_sit', 'poker_sit_out', 'poker_view', 'poker_vote',
     ]);
     expect(fns.every((f) => f.ok)).toBe(true);
   });

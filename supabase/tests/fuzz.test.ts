@@ -111,10 +111,14 @@ async function invariants(table: Table, where: string) {
 
   const t = (await db.query<{
     phase: string; board: number[]; board2: number[]; to_act: number | null;
-    current_bet: number; big_blind: number; deadline: string | null;
+    current_bet: number; big_blind: number; small_blind: number; deadline: string | null;
     last_result: { runoutFrom: number | null } | null;
+    turn_seconds: number; clock_called: boolean; turn_started: string | null;
+    sb_seat: number | null; bb_seat: number | null;
   }>(
-    'select phase, board, board2, to_act, current_bet, big_blind, deadline, last_result from poker_tables where id = $1',
+    `select phase, board, board2, to_act, current_bet, big_blind, small_blind, deadline, last_result,
+            turn_seconds, clock_called, turn_started, sb_seat, bb_seat
+       from poker_tables where id = $1`,
     [table.id],
   )).rows[0];
   const seats = (await db.query<SeatRow>(
@@ -122,6 +126,22 @@ async function invariants(table: Table, where: string) {
   )).rows;
 
   const betting = ['preflop', 'flop', 'turn', 'river'].includes(t.phase);
+
+  // Whoever is thinking has a clock exactly when the table has a limit or
+  // the host has called the clock on them, and their turn has a start.
+  if (betting && t.to_act !== null) {
+    const clocked = t.clock_called || t.turn_seconds > 0;
+    expect(t.deadline !== null, `${where}: a clock with turnSeconds ${t.turn_seconds}, called ${t.clock_called}`).toBe(clocked);
+    expect(t.turn_started, `${where}: when the turn started`).not.toBeNull();
+  }
+  // The blinds were posted by players dealt into this hand, and a single
+  // blind has no small blind.
+  if (betting) {
+    expect(t.bb_seat, `${where}: big blind seat`).not.toBeNull();
+    expect(seats.some((s) => s.seat === t.bb_seat && s.in_hand), `${where}: big blind dealt in`).toBe(true);
+    if (t.small_blind === 0) expect(t.sb_seat, `${where}: small blind at a single-blind table`).toBeNull();
+    else expect(seats.some((s) => s.seat === t.sb_seat && s.in_hand), `${where}: small blind dealt in`).toBe(true);
+  }
   for (const s of seats) {
     expect(s.stack, `${where}: seat ${s.seat} stack`).toBeGreaterThanOrEqual(0);
     expect(s.street_bet, `${where}: seat ${s.seat} street bet`).toBeLessThanOrEqual(s.hand_bet);
@@ -277,7 +297,19 @@ describe('random play', () => {
         runTwice: chance(0.6),
         autoDeal: chance(0.75),
         dealDelay: pick([2, 5, 10]),
+        turn: pick([0, 30, 30]),
       });
+
+      // Make the player to act run out of time. With no limit there's no
+      // clock to run out until the host calls it.
+      const timeOut = async () => {
+        const now = await table.view();
+        if (now.deadline === null && now.toAct !== null) {
+          await table.thinkFor(61);
+          await table.callClock();
+        }
+        return table.expireTurn();
+      };
 
       const sitDown = async () => {
         const taken = new Set((await table.view()).seats.map((s) => s.seat));
@@ -328,8 +360,27 @@ describe('random play', () => {
           const actor = v.toAct!;
           const roll = random();
           if (roll < 0.03) {
-            await table.expireTurn();
-          } else if (roll < 0.045 && table.tokens.size > 0) {
+            await timeOut();
+          } else if (roll < 0.04 && table.tokens.has(actor)) {
+            // The player thinking takes another minute, when they may.
+            const mine = await table.view(actor);
+            if (mine.me?.canExtend) {
+              const after = await table.extend(actor);
+              expect(after.deadline, `${where}: another minute`).toBe(mine.deadline! + 60_000);
+            } else {
+              await expect(table.extend(actor), `${where}: more time refused`).rejects.toThrow(/clock|no time limit|own turn/);
+            }
+          } else if (roll < 0.045) {
+            // The host calls the clock on them, a minute or more in.
+            await table.thinkFor(61);
+            const after = await table.callClock();
+            expect(after.clock, `${where}: clock called`).toBe(true);
+            expect(after.deadline! - after.serverNow, `${where}: clock time`).toBeLessThanOrEqual(30_000);
+            expect((await table.view(actor)).me?.canExtend ?? false, `${where}: more time after the clock`).toBe(false);
+          } else if (roll < 0.05) {
+            // The host switches the time limit off or on mid-turn.
+            await table.settings({ turnSeconds: pick([0, 30]) });
+          } else if (roll < 0.06 && table.tokens.size > 0) {
             const who = pick([...table.tokens.keys()]);
             const seat = v.seats.find((s) => s.seat === who);
             if (seat?.allIn && !seat.folded) {
@@ -338,7 +389,7 @@ describe('random play', () => {
             } else {
               await table.leave(who);
             }
-          } else if (roll < 0.06 && table.tokens.size > 0) {
+          } else if (roll < 0.07 && table.tokens.size > 0) {
             await table.sitOut(pick([...table.tokens.keys()]), true);
           } else if (roll < 0.15) {
             // Someone waiting for their turn lines up what they'll do. The
@@ -381,7 +432,7 @@ describe('random play', () => {
             actions++;
           } else {
             // The player to act has no phone here (they left): the clock acts.
-            await table.expireTurn();
+            await timeOut();
           }
         } else if (v.phase === 'decide') {
           // Everyone's all-in: each player still in says whether to run it twice.
@@ -425,7 +476,7 @@ describe('random play', () => {
               anyRaise: chance(0.3),
               runTwice: chance(0.6),
               autoDeal: chance(0.75),
-              turnSeconds: pick([15, 30, 60]),
+              turnSeconds: pick([0, 15, 30, 60]),
             });
             // Between hands everything applies at once.
             expect(changed.pending, where).toBeNull();
@@ -447,7 +498,7 @@ describe('random play', () => {
         const v = await table.view();
         if (v.phase === 'closed') break;
         if (v.phase === 'decide') await table.expireVote();
-        else if (v.toAct !== null) await table.expireTurn();
+        else if (v.toAct !== null) await timeOut();
         else await table.dealNow();
       }
       const done = await table.view();

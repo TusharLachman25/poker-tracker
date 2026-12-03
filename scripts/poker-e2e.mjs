@@ -366,6 +366,35 @@ try {
   await shot(people[first.findIndex((v) => v.myTurn)], '03-your-turn');
   await shot(people[first.findIndex((v) => !v.myTurn)], '04-waiting');
 
+  // --- Whose turn it is, and the blinds, on every phone ----------------------------
+  const s1 = await serverTable(tableId);
+  const seatName = async (seat) =>
+    (await db.query('select name from poker_seats where table_id = $1 and seat = $2', [tableId, seat])).rows[0].name;
+  const actorName = await seatName(s1.to_act);
+  const lines = await Promise.all(people.map(async (p) => (await view(p)).status));
+  check(
+    'every phone says whose turn it is',
+    lines.every((line, i) => line.startsWith(first[i].myTurn ? 'Your turn' : `${actorName}’s turn`)),
+    true,
+  );
+  const blindMarks = await Promise.all(
+    people.map((p) => p.page.$$eval('[aria-label="Small blind"], [aria-label="Big blind"]', (els) => els.map((e) => e.textContent).sort().join())),
+  );
+  check('the blinds are marked on every phone', blindMarks.join(' / '), 'BB,SB / BB,SB / BB,SB');
+  check('by who posted them', s1.sb_seat !== null && s1.bb_seat !== null && s1.sb_seat !== s1.bb_seat, true);
+
+  // --- Another minute ---------------------------------------------------------------
+  const thinker = people[first.findIndex((v) => v.myTurn)];
+  await click(thinker, '+1 min', '.pk-hero');
+  await waitFor('another minute on the clock', async () => {
+    const t = await serverTable(tableId);
+    return new Date(t.deadline).getTime() - new Date(s1.deadline).getTime() >= 59_000;
+  });
+  check('the player thinking can take another minute', true, true);
+  const onlooker = people.find((p) => p !== thinker);
+  await waitFor('the extra minute on another phone', async () => /’s turn · 1:\d\d/.test((await view(onlooker)).status));
+  check('and everyone sees it on the clock', true, true);
+
   /** Take one turn for whoever has it. Returns false when nobody is to act. */
   async function takeTurn(policy) {
     for (const p of people) {
@@ -406,6 +435,32 @@ try {
   const bbSeat = (await db.query(`select seat from poker_seats where table_id = $1 and player_id = $2`, [tableId, pre.p.id]))
     .rows[0].seat;
 
+  // --- The host calls the clock -----------------------------------------------------
+  // On someone else: the host takes her own turn if it's hers.
+  const anaSeat = (await db.query(`select seat from poker_seats where table_id = $1 and player_id = $2`, [tableId, ana.id]))
+    .rows[0].seat;
+  while ((await serverTable(tableId)).to_act === anaSeat) {
+    if (!(await takeTurn(checkOrCall))) await sleep(200);
+  }
+  const slowSeat = (await serverTable(tableId)).to_act;
+  const slowId = (await db.query(`select player_id from poker_seats where table_id = $1 and seat = $2`, [tableId, slowSeat]))
+    .rows[0].player_id;
+  const slowPerson = people.find((p) => p.id === slowId);
+  check('the clock is only offered after a minute', (await view(ana)).actions.some((a) => a.startsWith('Call the clock')), false);
+  // As if they'd been thinking for a minute already.
+  await db.query(
+    `update poker_tables set turn_started = now() - interval '61 seconds', version = version + 1 where id = $1`,
+    [tableId],
+  );
+  await click(ana, 'Call the clock on', '.pk-clockbar');
+  const clocked = await serverTable(tableId);
+  check('the host can call the clock on a slow player', clocked.clock_called, true);
+  check('which leaves them 30 seconds', new Date(clocked.deadline).getTime() - Date.now() <= 31_000, true);
+  await waitFor('the clock on their phone', async () => (await view(slowPerson)).status.includes('clock'));
+  check('they see the clock running', true, true);
+  check('and can take no more time', (await slowPerson.page.$('.pk-extend')) === null, true);
+  await shot(slowPerson, '04c-clock');
+
   let boards = new Set();
   let sawShowdown = false;
   while ((await serverTable(tableId)).hand_no === 1 && (await serverTable(tableId)).phase !== 'showdown') {
@@ -439,6 +494,7 @@ try {
   await click(ana, 'Single blind', '.sheet [aria-label="Blinds"]');
   await click(ana, 'Any amount', '.sheet [aria-label="Raises"]');
   await click(ana, 'Host deals', '.sheet [aria-label="Next hand"]');
+  await ana.page.select('.sheet select[aria-label="Time to act"]', '0');
   check('mid-hand, the form says the blinds wait for the next hand', (await sheetText(ana)).includes('from the next hand'), true);
   await shot(ana, '06a-settings');
   await click(ana, 'Save changes', '.sheet');
@@ -450,6 +506,16 @@ try {
     JSON.stringify({ buyIn: 1000, anyRaise: true, bigBlind: 10, smallBlind: 0 }),
   );
   check('while dealing passes to the host at once', changed.auto_deal, false);
+  check('the host can take the time limit away', changed.turn_seconds, 0);
+  check('from whoever is thinking now, too', changed.to_act !== null && changed.deadline === null, true);
+  const thinkerNow = (await db.query(`select player_id from poker_seats where table_id = $1 and seat = $2`, [tableId, changed.to_act]))
+    .rows[0].player_id;
+  const calm = people.find((p) => p.id === thinkerNow);
+  await waitFor('no time limit on their phone', async () =>
+    calm.page.evaluate(() => document.querySelector('.pk-hero')?.textContent?.includes('No time limit') ?? false),
+  );
+  check('their phone says to take as long as they need', (await calm.page.$('.pk-extend')) === null, true);
+  await shot(calm, '06c-no-limit');
 
   // A pot-sized raise, and everyone folds.
   let raised = false;
@@ -525,6 +591,8 @@ try {
   await waitFor('the deal button', () => ana.page.$('.pk-hostbar button'));
   await shot(ana, '07c-host-deal');
   await click(ana, 'Deal next hand', '.pk-hostbar');
+  await waitFor('cards in the air', () => ana.page.$('.pk-fx .pk-fly-card'), 3_000);
+  check('the cards fly round the table as they are dealt', true, true);
   await waitFor('hand 3', async () => (await view(ana)).hand === 3, 15_000);
   await sleep(500);
   const h3 = await serverTable(tableId);

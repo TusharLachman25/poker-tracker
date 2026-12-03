@@ -1056,3 +1056,175 @@ button.pk-empty:active { transform: scale(0.94); }
   .pc-md { --w: 48px; }
   .pk-seat { width: 96px; }
 }
+
+/* --- Motion at the table -------------------------------------------------- */
+
+/* Whose turn it is, for everyone: a pool of light under them that glides
+   round as the turn passes, and a glow breathing on their plate. */
+.pk-spot {
+  position: absolute;
+  z-index: 1;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 214, 110, 0.5) 0%, rgba(255, 214, 110, 0.18) 38%, transparent 68%);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: left 0.45s cubic-bezier(0.45, 0.05, 0.25, 1), top 0.45s cubic-bezier(0.45, 0.05, 0.25, 1);
+  animation: pk-breathe 1.8s ease-in-out infinite;
+}
+.pk-spot-clock {
+  background: radial-gradient(circle, rgba(255, 120, 120, 0.5) 0%, rgba(255, 120, 120, 0.18) 38%, transparent 68%);
+}
+@keyframes pk-breathe { 50% { opacity: 0.55; } }
+
+.pk-seat.turn .pk-plate { animation: pk-turn-glow 1.8s ease-in-out infinite; }
+@keyframes pk-turn-glow {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(227, 179, 65, 0.3), 0 0 14px rgba(227, 179, 65, 0.3); }
+  50% { box-shadow: 0 0 0 3px rgba(227, 179, 65, 0.6), 0 0 26px rgba(227, 179, 65, 0.55); }
+}
+
+/* A label under a player pops up each time it changes. */
+.pk-tag { animation: pk-pop 0.26s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+.pk-tag-turn { color: var(--gold); background: rgba(227, 179, 65, 0.16); }
+.pk-tag-clock { color: #ffb3b3; background: rgba(255, 107, 107, 0.2); }
+@keyframes pk-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+
+.pk-timer.clock > i,
+.pk-turnbar.clock > i { background: var(--loss); }
+/* No time limit: a slow sweep rather than a bar running down. */
+.pk-timer-open > i {
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  animation: pk-sweep 1.6s ease-in-out infinite;
+}
+@keyframes pk-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
+.pk-turnline { display: inline-block; }
+.pk-actor { color: var(--gold) !important; }
+.pk-turntime { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.pk-turntime.clock { color: #ffb3b3; }
+
+/* The dealer button and the blinds slide on to the next players each hand. */
+.pk-dealer,
+.pk-blind {
+  transition: left 0.5s cubic-bezier(0.45, 0.05, 0.25, 1), top 0.5s cubic-bezier(0.45, 0.05, 0.25, 1);
+}
+.pk-blind {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 8.5px;
+  font-weight: 850;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
+  transform: translate(-50%, -50%);
+}
+.pk-blind-sb { background: #bfe0ff; color: #0f2a44; }
+.pk-blind-bb { background: var(--gold); color: #2a1d05; }
+
+/* Your turn: the buttons rise to meet you; and taking more time. */
+.pk-actions-turn,
+.pk-clockbar { animation: rise 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.pk-turnrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.pk-turnrow .pk-turnbar { flex: 1; margin-top: 0; }
+.pk-extend {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid rgba(227, 179, 65, 0.45);
+  border-radius: 13px;
+  background: rgba(227, 179, 65, 0.12);
+  color: var(--gold);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pk-extend:active { transform: scale(0.95); }
+.pk-extend:disabled { opacity: 0.5; }
+.pk-nolimit { color: var(--text-faint); }
+
+/* Cards and chips in the air. They travel in the table's own percentages,
+   so they land on the seats at any screen size. */
+.pk-fx { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.pk-fly {
+  position: absolute;
+  left: var(--fx);
+  top: var(--fy);
+  transform: translate(-50%, -50%);
+  animation: pk-fly var(--dur, 320ms) cubic-bezier(0.25, 0.7, 0.35, 1) var(--delay, 0ms) both;
+}
+@keyframes pk-fly {
+  0% { left: var(--fx); top: var(--fy); opacity: 0; transform: translate(-50%, -50%) scale(0.8) rotate(-25deg); }
+  10% { opacity: 1; }
+  99% { opacity: 1; }
+  100% { left: var(--tx); top: var(--ty); opacity: 0; transform: translate(-50%, -50%) scale(1) rotate(0deg); }
+}
+.pk-fly-card,
+.pk-fly-muck {
+  width: 24px;
+  height: 34px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(45deg, #922538 0 3px, #771b2c 3px 6px);
+  box-shadow: inset 0 0 0 1.5px #f1e4c3, 0 3px 8px rgba(0, 0, 0, 0.5);
+}
+.pk-fly-muck { animation-name: pk-muck; animation-timing-function: ease-in; }
+@keyframes pk-muck {
+  0% { left: var(--fx); top: var(--fy); opacity: 1; transform: translate(-50%, -50%) rotate(0deg) scale(1); }
+  100% { left: var(--tx); top: var(--ty); opacity: 0; transform: translate(-50%, -50%) rotate(140deg) scale(0.6); }
+}
+.pk-fly-chips { display: flex; animation-name: pk-chips; }
+.pk-fly-chips .pk-chip + .pk-chip { margin: -4px 0 0 -9px; }
+@keyframes pk-chips {
+  0% { left: var(--fx); top: var(--fy); opacity: 0; transform: translate(-50%, -50%) scale(0.7); }
+  15% { opacity: 1; }
+  99% { opacity: 1; }
+  100% { left: var(--tx); top: var(--ty); opacity: 0; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* A dealt card: in its place the moment the one in the air lands. */
+.pk-arrive { animation: pk-arrive 0.16s ease-out var(--delay, 0ms) both; }
+@keyframes pk-arrive { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
+
+/* A card turning face up: its back shows, it narrows to an edge, and it
+   opens out again as its face. */
+.pc-flip { animation: pc-flip 0.44s cubic-bezier(0.3, 0.6, 0.4, 1) var(--delay, 0ms) both; }
+.pc-flip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(45deg, #922538 0 3px, #771b2c 3px 6px);
+  box-shadow: inset 0 0 0 2px #f1e4c3, inset 0 0 0 3px #771b2c;
+  animation: pc-flip-back 0.44s step-end var(--delay, 0ms) both;
+}
+@keyframes pc-flip {
+  0% { opacity: 0; transform: translateY(-10px) scaleX(1); }
+  12% { opacity: 1; transform: translateY(-4px) scaleX(1); }
+  50% { transform: translateY(-2px) scaleX(0.04); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes pc-flip-back { 0% { opacity: 1; } 50% { opacity: 0; } 100% { opacity: 0; } }
+
+/* A bet: a new amount pops up as its chips land. */
+.pk-bet-in { animation: pk-bet-in 0.22s cubic-bezier(0.3, 1.5, 0.5, 1) 0.24s both; }
+@keyframes pk-bet-in { from { opacity: 0; scale: 0.5; } to { opacity: 1; scale: 1; } }
+
+/* The winner's plate swells as the pot comes in. */
+.pk-seat.winner .pk-plate { animation: pk-win 0.9s ease-in-out 0.5s both; }
+@keyframes pk-win { 0%, 100% { scale: 1; } 35% { scale: 1.09; } 70% { scale: 0.98; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-spot,
+  .pk-seat.turn .pk-plate,
+  .pk-timer-open > i { animation: none !important; }
+  .pk-spot,
+  .pk-dealer,
+  .pk-blind { transition: none !important; }
+}

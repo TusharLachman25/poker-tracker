@@ -175,6 +175,14 @@ describe('the hand history', () => {
     expect(describeEvent(ev({ k: 'walk', name: 'Ben' }), 'USD')).toBe('Everyone folded to Ben');
   });
 
+  it('tells the story of the clock', () => {
+    expect(describeEvent(ev({ k: 'extend', seat: 1, name: 'Ben' }), 'USD')).toBe('Ben takes another minute');
+    expect(describeEvent(ev({ k: 'clock', seat: 1, name: 'Ben', by: 'Ana' }), 'USD')).toBe('Ana calls the clock on Ben');
+    expect(describeEvent(ev({ k: 'clock', seat: 1, name: 'Ben', by: null }), 'USD')).toBe('The host calls the clock on Ben');
+    expect(describeChanges({ turnSeconds: 0 }, 'USD')).toBe('no time limit');
+    expect(describeChanges({ turnSeconds: 45 }, 'USD')).toBe('45s to act');
+  });
+
   it('says when someone turns their cards over after the hand', () => {
     expect(describeEvent(ev({ k: 'flip', seat: 1, name: 'Ben', cards: [51, 47] }), 'USD')).toBe(
       'Ben shows A♠︎ K♠︎',

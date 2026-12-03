@@ -140,7 +140,17 @@ export const pokerApi = {
   show: (cfg: SyncConfig, table: string, token: string) =>
     rpc<PokerTableState>(cfg, 'poker_show', { p_table: table, p_token: token }),
 
+  /** Another minute on your own clock. */
+  extend: (cfg: SyncConfig, table: string, token: string) =>
+    rpc<PokerTableState>(cfg, 'poker_extend', { p_table: table, p_token: token }),
+
   // --- The host's controls -------------------------------------------------
+
+  /** Give whoever is thinking 30 seconds, with no more time to take. */
+  callClock: (cfg: SyncConfig, table: string, caller: Caller) =>
+    rpc<PokerTableState>(cfg, 'poker_call_clock', {
+      p_table: table, p_token: caller.token, p_host_token: caller.hostToken,
+    }),
 
   end: (cfg: SyncConfig, table: string, caller: Caller, end: boolean) =>
     rpc<PokerTableState>(cfg, 'poker_end', {

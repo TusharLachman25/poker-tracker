@@ -36,9 +36,13 @@ export interface TableHandle {
   preAction: (action: PreAction | null, amount?: number | null) => Promise<void>;
   /** Turn your cards over after the hand. */
   show: () => Promise<void>;
+  /** Another minute on your own clock. */
+  extend: () => Promise<void>;
   /** Take over as host when the host has gone quiet. */
   claimHost: () => Promise<void>;
   // The host's controls.
+  /** 30 seconds for whoever is thinking, with no more time to take. */
+  callClock: () => Promise<void>;
   end: (on: boolean) => Promise<void>;
   pause: (paused: boolean) => Promise<void>;
   deal: () => Promise<void>;
@@ -310,6 +314,11 @@ export function usePokerTable(tableId: string): TableHandle {
       [perform, sync, tableId],
     ),
     show: useCallback(() => perform((t) => pokerApi.show(sync!, tableId, t ?? '')), [perform, sync, tableId]),
+    extend: useCallback(() => perform((t) => pokerApi.extend(sync!, tableId, t ?? '')), [perform, sync, tableId]),
+    callClock: useCallback(
+      () => perform(() => pokerApi.callClock(sync!, tableId, caller())),
+      [perform, sync, tableId, caller],
+    ),
     end: useCallback(
       (on: boolean) => perform(() => pokerApi.end(sync!, tableId, caller(), on)),
       [perform, sync, tableId, caller],

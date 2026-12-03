@@ -130,7 +130,8 @@ create table if not exists public.poker_tables (
   big_blind     integer not null check (big_blind >= small_blind),
   buy_in        integer not null check (buy_in >= big_blind),
   max_seats     integer not null check (max_seats between 2 and 9),
-  turn_seconds  integer not null check (turn_seconds between 10 and 300),
+  -- 0 for no limit: a player thinks as long as they like.
+  turn_seconds  integer not null check (turn_seconds = 0 or turn_seconds between 10 and 300),
   created_by    text not null default '',
   created_at    timestamptz not null default now(),
   started_at    timestamptz,
@@ -235,6 +236,17 @@ alter table public.poker_seats add column if not exists rit_vote boolean;
 -- your phone has gone to sleep. Good for one betting round.
 alter table public.poker_seats add column if not exists pre_action text;
 alter table public.poker_seats add column if not exists pre_amount integer;
+
+-- Added in 1.5: no limit on the time to act (turn_seconds 0); when the turn
+-- in play began and whether the host has called the clock on it, which
+-- stops the player taking more time; and who posted this hand's blinds.
+alter table public.poker_tables drop constraint if exists poker_tables_turn_seconds_check;
+alter table public.poker_tables add constraint poker_tables_turn_seconds_check
+  check (turn_seconds = 0 or turn_seconds between 10 and 300);
+alter table public.poker_tables add column if not exists turn_started timestamptz;
+alter table public.poker_tables add column if not exists clock_called boolean not null default false;
+alter table public.poker_tables add column if not exists sb_seat      integer;
+alter table public.poker_tables add column if not exists bb_seat      integer;
 
 -- A table already open from 1.2 has no host: whoever has been sitting there
 -- longest becomes it.
@@ -1227,11 +1239,26 @@ begin
     -- that ever fail, move on rather than leave the hand stuck.
     perform poker.settle_round(p_table);
   else
-    update public.poker_tables
-       set to_act = v_next, deadline = now() + make_interval(secs => t.turn_seconds)
-     where id = p_table;
+    perform poker.give_turn(p_table, v_next);
   end if;
 end;
+$$;
+
+
+-- Pass the turn to a seat. Their clock starts now -- unless the table has
+-- no time limit -- and any clock the host called on the last player is gone.
+create or replace function poker.give_turn(p_table text, p_seat integer)
+returns void
+language sql
+volatile
+set search_path = public
+as $$
+  update public.poker_tables
+     set to_act = p_seat,
+         deadline = case when turn_seconds > 0 then now() + make_interval(secs => turn_seconds) end,
+         turn_started = now(),
+         clock_called = false
+   where id = p_table;
 $$;
 
 
@@ -1246,7 +1273,6 @@ as $$
 declare
   v_live integer;
   v_next integer;
-  v_turn integer;
 begin
   select count(*) into v_live
     from public.poker_seats where table_id = p_table and in_hand and not folded;
@@ -1260,10 +1286,7 @@ begin
   if v_next is null then
     perform poker.settle_round(p_table);
   else
-    select turn_seconds into v_turn from public.poker_tables where id = p_table;
-    update public.poker_tables
-       set to_act = v_next, deadline = now() + make_interval(secs => v_turn)
-     where id = p_table;
+    perform poker.give_turn(p_table, v_next);
   end if;
 end;
 $$;
@@ -1449,6 +1472,8 @@ begin
          deadline = null,
          next_hand_at = null,
          last_result = null,
+         sb_seat = v_sb,
+         bb_seat = v_bb,
          started_at = coalesce(started_at, now())
    where id = p_table;
 
@@ -1484,9 +1509,7 @@ begin
     -- The blinds put everyone all-in.
     perform poker.settle_round(p_table);
   else
-    update public.poker_tables
-       set to_act = v_next, deadline = now() + make_interval(secs => t.turn_seconds)
-     where id = p_table;
+    perform poker.give_turn(p_table, v_next);
   end if;
   return true;
 end;
@@ -1603,9 +1626,7 @@ begin
         if v_next is null then
           perform poker.settle_round(p_table);
         else
-          update public.poker_tables
-             set to_act = v_next, deadline = now() + make_interval(secs => t.turn_seconds)
-           where id = p_table;
+          perform poker.give_turn(p_table, v_next);
         end if;
         v_changed := true;
         continue;
@@ -1787,8 +1808,9 @@ begin
   if v_seats is null or v_seats < 2 or v_seats > 9 then
     raise exception 'A table seats 2 to 9 players';
   end if;
-  if v_turn is null or v_turn < 10 or v_turn > 300 then
-    raise exception 'The time to act has to be between 10 seconds and 5 minutes';
+  -- 0 is no limit.
+  if v_turn is null or (v_turn <> 0 and (v_turn < 10 or v_turn > 300)) then
+    raise exception 'The time to act has to be between 10 seconds and 5 minutes, or no limit';
   end if;
   if v_delay < 2 or v_delay > 60 then
     raise exception 'The pause between hands has to be between 2 and 60 seconds';
@@ -1862,6 +1884,8 @@ begin
       'best', case when me.hole is not null and cardinality(t.board) >= 3
                    then poker.describe(poker.score(me.hole || t.board)) end,
       'isTurn', v_turn,
+      -- Another minute, as often as they like, until the host calls the clock.
+      'canExtend', v_turn and t.deadline is not null and not t.clock_called,
       'toCall', v_to_call,
       'canCheck', v_turn and v_to_call = 0,
       'canCall', v_turn and v_to_call > 0,
@@ -1912,6 +1936,9 @@ begin
     'board', to_jsonb(t.board), 'board2', to_jsonb(t.board2), 'pot', v_pot,
     'currentBet', t.current_bet, 'minRaise', t.min_raise,
     'toAct', t.to_act, 'deadline', poker.ms(t.deadline), 'nextHandAt', poker.ms(t.next_hand_at),
+    'turnStarted', case when t.to_act is not null then poker.ms(t.turn_started) end,
+    'clock', t.to_act is not null and t.clock_called,
+    'sbSeat', t.sb_seat, 'bbSeat', t.bb_seat,
     'revealed', v_revealed,
     'lastResult', t.last_result, 'version', t.version, 'serverNow', poker.ms(now()),
     'seats', v_seats, 'me', v_me, 'log', v_log, 'entries', v_entries);
@@ -2476,6 +2503,17 @@ begin
                        'anyRaise', v_new->'anyRaise', 'buyIn', v_new->'buyIn') end
      where id = p_table;
 
+    -- A new time to act starts with the next turn, but switching the limit
+    -- off or on reaches the player thinking now: off takes their clock
+    -- away, on starts it. A clock the host has called stands either way.
+    if t.phase in ('preflop', 'flop', 'turn', 'river') and t.to_act is not null and not t.clock_called
+       and (v_new->>'turnSeconds')::integer <> t.turn_seconds
+       and ((v_new->>'turnSeconds')::integer = 0 or t.turn_seconds = 0) then
+      update public.poker_tables
+         set deadline = case when turn_seconds > 0 then now() + make_interval(secs => turn_seconds) end
+       where id = p_table;
+    end if;
+
     -- Handing the deal to the host stops any countdown to the next hand;
     -- handing it back starts one.
     if (v_new->>'autoDeal')::boolean then
@@ -2717,6 +2755,81 @@ begin
 end;
 $$;
 
+-- --------------------------------------------------------------------------
+-- More time: the player whose turn it is adds a minute to their clock, as
+-- often as they like, until the host calls the clock on them.
+-- --------------------------------------------------------------------------
+create or replace function public.poker_extend(p_group text, p_secret text, p_table text, p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  t public.poker_tables;
+  s public.poker_seats;
+begin
+  t := poker.lock(p_group, p_secret, p_table);
+  perform poker.tick(p_table);
+  s := poker.seat_of(p_table, p_token);
+  select * into t from public.poker_tables where id = p_table;
+  if t.phase not in ('preflop', 'flop', 'turn', 'river') or t.to_act is distinct from s.seat then
+    raise exception 'You can only take more time on your own turn';
+  end if;
+  if t.clock_called then
+    raise exception 'The host has called the clock: no more time this turn';
+  end if;
+  if t.deadline is null then
+    raise exception 'There''s no time limit at this table';
+  end if;
+
+  update public.poker_tables set deadline = deadline + interval '1 minute' where id = p_table;
+  perform poker.log(p_table, jsonb_build_object('k', 'extend', 'seat', s.seat, 'name', s.name));
+  perform poker.bump(p_table);
+  return poker.state(p_table, p_token);
+end;
+$$;
+
+-- --------------------------------------------------------------------------
+-- The host calls the clock on a player who has been thinking for a minute:
+-- they have 30 seconds left (or less, if their own clock is shorter), and
+-- can't take any more time. Running out does what it always does.
+-- --------------------------------------------------------------------------
+create or replace function public.poker_call_clock(
+  p_group text, p_secret text, p_table text, p_token text, p_host_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  t public.poker_tables;
+  s public.poker_seats;
+begin
+  t := poker.lock(p_group, p_secret, p_table);
+  perform poker.tick(p_table);
+  perform poker.require_host(p_table, p_token, p_host_token);
+  select * into t from public.poker_tables where id = p_table;
+  if t.phase not in ('preflop', 'flop', 'turn', 'river') or t.to_act is null then
+    raise exception 'Nobody is thinking right now';
+  end if;
+  -- Two taps, or two of the host's phones: once is enough.
+  if not t.clock_called then
+    if t.turn_started is not null and now() < t.turn_started + interval '1 minute' then
+      raise exception 'Give them a minute to think first';
+    end if;
+    select * into s from public.poker_seats where table_id = p_table and seat = t.to_act;
+    update public.poker_tables
+       set clock_called = true,
+           deadline = least(coalesce(deadline, 'infinity'::timestamptz), now() + interval '30 seconds')
+     where id = p_table;
+    perform poker.log(p_table, jsonb_build_object('k', 'clock', 'seat', s.seat, 'name', s.name, 'by', t.host_name));
+    perform poker.bump(p_table);
+  end if;
+  return poker.state(p_table, p_token, p_host_token);
+end;
+$$;
+
 revoke all on function public.poker_list(text, text) from public;
 revoke all on function public.poker_create(text, text, jsonb, text, text) from public;
 revoke all on function public.poker_view(text, text, text, text, bigint, text) from public;
@@ -2733,6 +2846,8 @@ revoke all on function public.poker_vote(text, text, text, text, boolean) from p
 revoke all on function public.poker_claim_host(text, text, text, text) from public;
 revoke all on function public.poker_pre_action(text, text, text, text, text, integer) from public;
 revoke all on function public.poker_show(text, text, text, text) from public;
+revoke all on function public.poker_extend(text, text, text, text) from public;
+revoke all on function public.poker_call_clock(text, text, text, text, text) from public;
 
 grant execute on function public.poker_list(text, text) to anon, authenticated;
 grant execute on function public.poker_create(text, text, jsonb, text, text) to anon, authenticated;
@@ -2750,6 +2865,8 @@ grant execute on function public.poker_vote(text, text, text, text, boolean) to 
 grant execute on function public.poker_claim_host(text, text, text, text) to anon, authenticated;
 grant execute on function public.poker_pre_action(text, text, text, text, text, integer) to anon, authenticated;
 grant execute on function public.poker_show(text, text, text, text) to anon, authenticated;
+grant execute on function public.poker_extend(text, text, text, text) to anon, authenticated;
+grant execute on function public.poker_call_clock(text, text, text, text, text) to anon, authenticated;
 
 -- Tell the API about the new functions straight away.
 notify pgrst, 'reload schema';

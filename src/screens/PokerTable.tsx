@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Avatar, Money, Sheet } from '../components/ui';
 import { BackIcon, DotsIcon, TrophyIcon } from '../components/icons';
@@ -6,7 +15,8 @@ import { CardSlot, PlayingCard } from '../components/PlayingCard';
 import { TableSettingsForm } from '../components/TableSettingsForm';
 import { money, parseMoney, toInput } from '../lib/money';
 import { rankLabel, suitOf } from '../lib/poker/cards';
-import { buzz, chime, keepScreenOn, setSoundEnabled, soundEnabled, unlockSound } from '../lib/poker/device';
+import { buzz, chime, keepScreenOn, setSoundEnabled, sfx, soundEnabled, unlockSound } from '../lib/poker/device';
+import { tableFx, winFx, type Cue, type Flight, type Geometry, type Point, type TableFx } from '../lib/poker/fx';
 import { describeEvent, lastActions } from '../lib/poker/log';
 import { blindsLabel, chipStep, onlineSessionId, raisePresets, summaryOf } from '../lib/poker/record';
 import { recordWhenFinished } from '../lib/poker/recorder';
@@ -15,6 +25,7 @@ import {
   IN_PLAY,
   type PokerMe,
   type PokerPot,
+  type PokerResult,
   type PokerSeat,
   type PokerTableState,
   type PreAction,
@@ -83,7 +94,12 @@ function LiveTable({ table, state }: { table: TableHandle; state: PokerTableStat
   const mySeat = me ? (state.seats.find((s) => s.seat === me.seat) ?? null) : null;
   const betting = BETTING.has(state.phase);
   const deciding = state.phase === 'decide';
-  const now = useServerNow(state.deadline !== null || state.nextHandAt !== null, table.clockOffset);
+  // A clock ticks on screen while anyone is thinking -- with no time limit,
+  // it's how long they've been at it -- and before the next hand.
+  const now = useServerNow(
+    state.deadline !== null || state.nextHandAt !== null || (betting && state.turnStarted != null),
+    table.clockOffset,
+  );
   const runout = useRunout(state);
 
   useKeepScreenOn(Boolean(me));
@@ -130,6 +146,14 @@ function LiveTable({ table, state }: { table: TableHandle; state: PokerTableStat
   const board2 = result?.twice ? result.board2.slice(0, runout.count2) : null;
   const highestSeat = Math.max(-1, ...state.seats.map((s) => s.seat));
 
+  const geo = useMemo<Geometry>(() => tableGeometry(base, n), [base, n]);
+  const fx = useTableFx(state, geo, resultShown ? result : null);
+  const lands = fx.deal?.handNo === state.handNo ? fx.deal.lands : null;
+  const flips = fx.board?.handNo === state.handNo ? fx.board.delays : null;
+  const actorSeat = betting && state.toAct !== null && bySeat.has(state.toAct) ? state.toAct : null;
+  const budget = turnBudget(state);
+  const pot = useTween(state.pot);
+
   return (
     <div className="pk-screen">
       <div className="pk-inner">
@@ -163,6 +187,15 @@ function LiveTable({ table, state }: { table: TableHandle; state: PokerTableStat
         <div className="pk-area">
           <div className="pk-felt" />
 
+          {/* A pool of light under whoever's turn it is, gliding round as it passes. */}
+          {actorSeat !== null ? (
+            <div
+              className={`pk-spot ${state.clock ? 'pk-spot-clock' : ''}`.trim()}
+              style={{ left: `${geo.seat(actorSeat).x}%`, top: `${geo.seat(actorSeat).y}%` }}
+              aria-hidden="true"
+            />
+          ) : null}
+
           {Array.from({ length: n }, (_, seatNo) => {
             const pos = seatPosition((seatNo - base + n) % n, n);
             const s = bySeat.get(seatNo);
@@ -183,18 +216,22 @@ function LiveTable({ table, state }: { table: TableHandle; state: PokerTableStat
                 </div>
               );
             }
-            const isTurn = betting && state.toAct === seatNo;
+            const isTurn = actorSeat === seatNo;
             return (
               <SeatView
                 key={seatNo}
                 seat={s}
+                handNo={state.handNo}
                 pos={pos}
                 color={colorOf(s.playerId)}
                 isTurn={isTurn}
                 timeLeft={isTurn && state.deadline !== null ? state.deadline - now : null}
-                turnMs={state.turnSeconds * 1000}
+                turnMs={budget}
+                clock={isTurn && Boolean(state.clock)}
                 showBacks={(betting || deciding) && s.inHand && !s.folded && !s.isMe && !faceUp.has(seatNo)}
                 shownCards={!s.isMe ? (faceUp.get(seatNo) ?? null) : null}
+                lands={lands?.get(seatNo)}
+                live={fx.live}
                 won={resultShown ? (won.get(seatNo) ?? 0) : 0}
                 action={betting ? (actions.get(seatNo) ?? null) : null}
                 vote={deciding && s.inHand && !s.folded ? s.ritVote : undefined}
@@ -208,40 +245,47 @@ function LiveTable({ table, state }: { table: TableHandle; state: PokerTableStat
           {betting
             ? state.seats
                 .filter((s) => s.bet > 0)
-                .map((s) => {
-                  const pos = betPosition((s.seat - base + n) % n, n);
-                  return (
-                    <div key={`bet-${s.seat}`} className="pk-bet" style={{ left: `${pos.x}%`, top: `${pos.y}%` }}>
-                      <span className="pk-chip" aria-hidden="true" />
-                      {money(s.bet, currency)}
-                    </div>
-                  );
-                })
+                .map((s) => (
+                  // A new amount is a new pill, popping up as the chips land.
+                  <BetPill key={`bet-${s.seat}-${state.handNo}-${s.bet}`} pos={geo.bet(s.seat)} live={fx.live}>
+                    <span className="pk-chip" aria-hidden="true" />
+                    {money(s.bet, currency)}
+                  </BetPill>
+                ))
             : null}
 
           {state.button !== null && state.phase !== 'waiting' && bySeat.has(state.button) ? (
-            (() => {
-              const pos = dealerPosition((state.button - base + n) % n, n);
-              return (
-                <div className="pk-dealer" style={{ left: `${pos.x}%`, top: `${pos.y}%` }} aria-label="Dealer button">
-                  D
-                </div>
-              );
-            })()
+            <Marker pos={dealerPosition((state.button - base + n) % n, n)} className="pk-dealer" label="Dealer button">
+              D
+            </Marker>
+          ) : null}
+          {state.phase !== 'waiting' && state.sbSeat != null && bySeat.has(state.sbSeat) ? (
+            <Marker pos={blindPosition((state.sbSeat - base + n) % n, n)} className="pk-blind pk-blind-sb" label="Small blind">
+              SB
+            </Marker>
+          ) : null}
+          {state.phase !== 'waiting' && state.bbSeat != null && bySeat.has(state.bbSeat) ? (
+            <Marker pos={blindPosition((state.bbSeat - base + n) % n, n)} className="pk-blind pk-blind-bb" label="Big blind">
+              BB
+            </Marker>
           ) : null}
 
           <div className={`pk-center ${board2 ? 'pk-center-twice' : ''}`.trim()}>
-            <Board cards={board1} handNo={state.handNo} label={board2 ? '1' : null} />
-            {board2 ? <Board cards={board2} handNo={state.handNo} label="2" keyPrefix="r2" /> : null}
+            <Board cards={board1} handNo={state.handNo} label={board2 ? '1' : null} flips={flips} live={fx.live} />
+            {board2 ? (
+              <Board cards={board2} handNo={state.handNo} label="2" keyPrefix="r2" flips={null} live={fx.live} />
+            ) : null}
             {(betting || deciding) && state.pot > 0 ? (
               <div className="pk-pot">
-                Pot <Money cents={state.pot} colored={false} />
+                Pot <Money cents={pot} colored={false} />
               </div>
             ) : null}
             <div className="pk-status" aria-live="polite">
               <StatusLine state={state} runoutDone={runout.done} now={now} currency={currency} />
             </div>
           </div>
+
+          <FlightLayer flights={fx.flights} />
         </div>
 
         {table.notice ? (
@@ -250,7 +294,21 @@ function LiveTable({ table, state }: { table: TableHandle; state: PokerTableStat
           </button>
         ) : null}
 
-        {me && mySeat ? <Hero state={state} me={me} seat={mySeat} now={now} currency={currency} /> : null}
+        {me && mySeat ? (
+          <Hero
+            state={state}
+            me={me}
+            seat={mySeat}
+            now={now}
+            land={lands?.get(mySeat.seat)}
+            live={fx.live}
+            busy={table.busy}
+            onExtend={() => void table.extend()}
+            currency={currency}
+          />
+        ) : null}
+
+        <ClockBar table={table} state={state} now={now} />
 
         {me?.canShow ? (
           <div className="pk-actions pk-showbar">
@@ -311,16 +369,24 @@ function LiveTable({ table, state }: { table: TableHandle; state: PokerTableStat
   );
 }
 
-/** Five slots of board; `label` numbers the boards when it's run twice. */
+/**
+ * Five slots of board; `label` numbers the boards when it's run twice. New
+ * cards turn over as they come -- the flop one after another, once the bets
+ * are in -- but what's already out when the table opens just sits there.
+ */
 function Board({
   cards,
   handNo,
   label,
+  flips,
+  live,
   keyPrefix = 'r1',
 }: {
   cards: number[];
   handNo: number;
   label: string | null;
+  flips: Map<number, number> | null;
+  live: boolean;
   keyPrefix?: string;
 }) {
   return (
@@ -328,7 +394,7 @@ function Board({
       {label ? <span className="pk-board-label">{label}</span> : null}
       {[0, 1, 2, 3, 4].map((i) =>
         cards[i] !== undefined ? (
-          <PlayingCard key={`${keyPrefix}-${handNo}-${i}`} card={cards[i]} />
+          <FlipCard key={`${keyPrefix}-${handNo}-${i}`} card={cards[i]} flip={live} delay={flips?.get(i) ?? 0} />
         ) : (
           <CardSlot key={`${keyPrefix}-slot-${i}`} />
         ),
@@ -339,13 +405,17 @@ function Board({
 
 function SeatView({
   seat: s,
+  handNo,
   pos,
   color,
   isTurn,
   timeLeft,
   turnMs,
+  clock,
   showBacks,
   shownCards,
+  lands,
+  live,
   won,
   action,
   vote,
@@ -354,13 +424,20 @@ function SeatView({
   currency,
 }: {
   seat: PokerSeat;
+  handNo: number;
   pos: { x: number; y: number };
   color: string;
   isTurn: boolean;
   timeLeft: number | null;
-  turnMs: number;
+  /** The whole of their time this turn; null with no time limit. */
+  turnMs: number | null;
+  /** The host has called the clock on them. */
+  clock: boolean;
   showBacks: boolean;
   shownCards: number[] | null;
+  /** When their two cards land, if they're being dealt right now. */
+  lands: [number, number] | undefined;
+  live: boolean;
   won: number;
   action: string | null;
   /** Their answer to "run it twice?": undefined when nothing is being decided. */
@@ -369,6 +446,7 @@ function SeatView({
   offline: boolean;
   currency: string;
 }) {
+  const stack = useTween(s.stack);
   const cls = [
     'pk-seat',
     isTurn ? 'turn' : '',
@@ -383,23 +461,27 @@ function SeatView({
   const tag: { text: string; tone?: string } | null =
     won > 0 ? { text: `+${money(won, currency)}`, tone: 'win' }
     : vote !== undefined ? (vote === null ? { text: 'Twice?', tone: 'vote' } : { text: vote ? 'Twice' : 'Once', tone: vote ? 'win' : undefined })
+    : clock ? { text: 'Clock', tone: 'clock' }
     : s.leaving ? { text: 'Left' }
     : s.allIn && s.inHand && !s.folded ? { text: 'All-in', tone: 'allin' }
+    : isTurn ? { text: 'Thinking', tone: 'turn' }
     : action ? { text: action, tone: action === 'Fold' ? 'fold' : undefined }
     : s.sittingOut ? { text: 'Sitting out' }
     : offline && !s.isMe ? { text: 'Offline' }
     : s.stack === 0 && !s.inHand ? { text: 'Busted' }
     : null;
 
-  const fraction = timeLeft === null ? 0 : Math.max(0, Math.min(1, timeLeft / turnMs));
+  const fraction = timeLeft === null || !turnMs ? 0 : Math.max(0, Math.min(1, timeLeft / turnMs));
 
   return (
     <div className={cls} style={{ left: `${pos.x}%`, top: `${pos.y}%` }}>
       <div className="pk-seat-cards">
         {shownCards
-          ? shownCards.map((c, i) => <PlayingCard key={i} card={c} size="sm" glow={won > 0} />)
+          ? shownCards.map((c, i) => (
+              <FlipCard key={`up-${handNo}-${i}`} card={c} size="sm" glow={won > 0} flip={live} delay={i * 90} />
+            ))
           : showBacks
-            ? [0, 1].map((i) => <PlayingCard key={i} size="sm" />)
+            ? [0, 1].map((i) => <DealtCard key={`back-${handNo}-${i}`} land={lands?.[i]} />)
             : null}
       </div>
       <div className="pk-plate">
@@ -409,15 +491,26 @@ function SeatView({
             {s.isMe ? 'You' : s.name}
             {isHost ? <span className="pk-crown" title="Host" aria-label="Host"> ★</span> : null}
           </div>
-          <div className="pk-stack">{money(s.stack, currency)}</div>
+          <div className="pk-stack">{money(stack, currency)}</div>
         </div>
         {isTurn ? (
-          <div className={`pk-timer ${fraction < 0.25 ? 'low' : ''}`}>
-            <i style={{ width: `${fraction * 100}%` }} />
-          </div>
+          timeLeft === null ? (
+            // No time limit: a gentle sweep says they're thinking.
+            <div className="pk-timer pk-timer-open" aria-hidden="true">
+              <i />
+            </div>
+          ) : (
+            <div className={`pk-timer ${clock ? 'clock' : fraction < 0.25 ? 'low' : ''}`.trim()}>
+              <i style={{ width: `${fraction * 100}%` }} />
+            </div>
+          )
         ) : null}
       </div>
-      {tag ? <div className={`pk-tag ${tag.tone ? `pk-tag-${tag.tone}` : ''}`}>{tag.text}</div> : null}
+      {tag ? (
+        <div key={tag.text} className={`pk-tag ${tag.tone ? `pk-tag-${tag.tone}` : ''}`}>
+          {tag.text}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -468,7 +561,19 @@ function StatusLine({
   if (BETTING.has(state.phase)) {
     const actor = state.seats.find((s) => s.seat === state.toAct);
     if (!actor) return null;
-    return actor.isMe ? <strong className="pk-yours">Your turn</strong> : <>Waiting for <strong>{actor.name}</strong></>;
+    // Time left on their clock; with no limit, how long they've been thinking.
+    const time =
+      state.deadline !== null
+        ? `${state.clock ? 'clock ' : ''}${clockText(Math.max(0, state.deadline - now))}`
+        : state.turnStarted != null && now - state.turnStarted >= 10_000
+          ? `thinking ${clockText(now - state.turnStarted, true)}`
+          : null;
+    return (
+      <span className="pk-turnline">
+        {actor.isMe ? <strong className="pk-yours">Your turn</strong> : <strong className="pk-actor">{actor.name}’s turn</strong>}
+        {time ? <span className={`pk-turntime ${state.clock ? 'clock' : ''}`.trim()}> · {time}</span> : null}
+      </span>
+    );
   }
   if (state.phase === 'decide') {
     const waiting = state.seats.filter((s) => s.inHand && !s.folded && s.ritVote === null);
@@ -516,17 +621,27 @@ function Hero({
   me,
   seat,
   now,
+  land,
+  live,
+  busy,
+  onExtend,
   currency,
 }: {
   state: PokerTableState;
   me: PokerMe;
   seat: PokerSeat;
   now: number;
+  /** When your cards land, while they're being dealt. */
+  land: [number, number] | undefined;
+  live: boolean;
+  busy: boolean;
+  onExtend: () => void;
   currency: string;
 }) {
+  const stack = useTween(seat.stack);
   const dealtIn = seat.inHand && me.cards !== null;
   const left = me.isTurn && state.deadline !== null ? Math.max(0, state.deadline - now) : null;
-  const total = state.turnSeconds * 1000;
+  const total = turnBudget(state) ?? 1;
   const label = !dealtIn
     ? seat.sittingOut
       ? 'Sitting out'
@@ -541,7 +656,16 @@ function Hero({
     <div className={`pk-hero ${me.isTurn || me.canVote ? 'pk-hero-turn' : ''}`}>
       <div className="pk-hero-cards">
         {dealtIn ? (
-          me.cards!.map((c, i) => <PlayingCard key={`${state.handNo}-${i}`} card={c} size="lg" dim={seat.folded} />)
+          me.cards!.map((c, i) => (
+            <FlipCard
+              key={`${state.handNo}-${i}`}
+              card={c}
+              size="lg"
+              dim={seat.folded}
+              flip={live}
+              delay={land?.[i] ?? i * 90}
+            />
+          ))
         ) : (
           <>
             <CardSlot size="lg" />
@@ -552,14 +676,30 @@ function Hero({
       <div className="pk-hero-info">
         <div className="pk-best">{label}</div>
         <div className="pk-mine">
-          <Money cents={seat.stack} colored={false} /> in front of you
+          <Money cents={stack} colored={false} /> in front of you
           {seat.bet > 0 && BETTING.has(state.phase) ? <> · {money(seat.bet, currency)} bet</> : null}
         </div>
         {left !== null ? (
-          <div className={`pk-turnbar ${left < total * 0.25 ? 'low' : ''}`} role="timer" aria-label={`${Math.ceil(left / 1000)} seconds left`}>
-            <i style={{ width: `${Math.min(100, (left / total) * 100)}%` }} />
-            <span>{Math.ceil(left / 1000)}s</span>
+          <div className="pk-turnrow">
+            <div
+              className={`pk-turnbar ${state.clock ? 'clock' : left < total * 0.25 ? 'low' : ''}`.trim()}
+              role="timer"
+              aria-label={`${Math.ceil(left / 1000)} seconds left`}
+            >
+              <i style={{ width: `${Math.min(100, (left / total) * 100)}%` }} />
+              <span>
+                {state.clock ? 'Clock · ' : ''}
+                {clockText(left)}
+              </span>
+            </div>
+            {me.canExtend ? (
+              <button className="pk-extend" disabled={busy} onClick={onExtend} aria-label="Take another minute">
+                +1 min
+              </button>
+            ) : null}
           </div>
+        ) : me.isTurn && state.deadline === null && state.turnStarted !== undefined ? (
+          <div className="pk-mine pk-nolimit">No time limit: take as long as you need</div>
         ) : null}
       </div>
     </div>
@@ -587,6 +727,24 @@ function HostBar({ table, state }: { table: TableHandle; state: PokerTableState 
     <div className="pk-actions pk-hostbar">
       <button className="btn btn-primary" disabled={table.busy || !ready} onClick={() => void table.deal()}>
         {ready ? (state.handNo === 0 ? 'Deal the first hand' : 'Deal next hand') : 'Waiting for two players'}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The host's way to move a slow player along: once someone has been
+ * thinking for a minute, the host can call the clock on them -- 30 seconds,
+ * and no more time to take.
+ */
+function ClockBar({ table, state, now }: { table: TableHandle; state: PokerTableState; now: number }) {
+  const actor = state.seats.find((s) => s.seat === state.toAct);
+  if (!state.isHost || !BETTING.has(state.phase) || !actor || actor.isMe || state.clock) return null;
+  if (state.turnStarted == null || now - state.turnStarted < 60_000) return null;
+  return (
+    <div className="pk-actions pk-hostbar pk-clockbar">
+      <button className="btn" disabled={table.busy} onClick={() => void table.callClock()}>
+        Call the clock on {actor.name}
       </button>
     </div>
   );
@@ -688,7 +846,8 @@ function Controls({
     }
     const allInCall = me.canCall && me.toCall >= seat.stack;
     return (
-      <div className="pk-actions">
+      // Slides up afresh for each decision.
+      <div key={turnKey} className="pk-actions pk-actions-turn">
         {me.canCall ? (
           <button className="btn pk-fold" disabled={table.busy} onClick={() => void table.act('fold')}>
             Fold
@@ -1047,7 +1206,8 @@ function TableMenu({
       <div className="section-label">On this phone</div>
       <div className="row-between" style={{ gap: 12 }}>
         <span className="hint" style={{ fontSize: 13 }}>
-          A sound when it&apos;s your turn, and as your time runs out. On iPhone the silent switch mutes it.
+          Cards and chips, a chime when it&apos;s your turn, and a warning as your time runs out. On iPhone the
+          silent switch mutes them.
         </span>
         <button
           className={`btn btn-sm ${sound ? 'btn-primary' : ''}`.trim()}
@@ -1069,7 +1229,7 @@ function TableMenu({
       <div className="section-label">House rules</div>
       <p className="hint">
         {blindsLabel(state.settings, currency)} · {money(state.settings.buyIn, currency)} buy-in ·{' '}
-        {state.settings.turnSeconds}s to act ·{' '}
+        {state.settings.turnSeconds === 0 ? 'no time limit' : `${state.settings.turnSeconds}s to act`} ·{' '}
         {state.settings.anyRaise ? 'raises of any size' : 'standard minimum raise'} ·{' '}
         {state.settings.runTwice ? 'run it twice allowed' : 'no running it twice'} ·{' '}
         {state.settings.autoDeal ? `next hand after ${state.settings.dealDelay}s` : 'the host deals each hand'}
@@ -1193,6 +1353,50 @@ function dealerPosition(rel: number, n: number): { x: number; y: number } {
   return { x: 50 + RX * 0.74 * Math.cos(a), y: 50 + RY * 0.72 * Math.sin(a) };
 }
 
+/** The blinds' markers sit the other side of their player from the dealer button. */
+function blindPosition(rel: number, n: number): { x: number; y: number } {
+  const a = angleOf(rel, n) - 0.32;
+  return { x: 50 + RX * 0.74 * Math.cos(a), y: 50 + RY * 0.72 * Math.sin(a) };
+}
+
+/** The middle of the table: where the pot sits, the deck deals from, and folded cards go. */
+const POT_POS: Point = { x: 50, y: 49 };
+const DECK_POS: Point = { x: 50, y: 37 };
+const MUCK_POS: Point = { x: 50, y: 45 };
+
+/** Where everything is, for things moving between them; this phone's seat at the bottom. */
+function tableGeometry(base: number, n: number): Geometry {
+  const rel = (s: number) => (s - base + n) % n;
+  return {
+    seat: (s) => seatPosition(rel(s), n),
+    cards: (s) => {
+      const p = seatPosition(rel(s), n);
+      return { x: p.x, y: p.y - 7 };
+    },
+    bet: (s) => betPosition(rel(s), n),
+    pot: POT_POS,
+    deck: DECK_POS,
+    muck: MUCK_POS,
+  };
+}
+
+/**
+ * All the time the player to act has this turn, extra minutes included,
+ * for the bar that runs down; null with no clock running.
+ */
+function turnBudget(state: PokerTableState): number | null {
+  if (state.deadline === null || !BETTING.has(state.phase)) return null;
+  if (state.clock) return 30_000;
+  if (state.turnStarted != null) return Math.max(1, state.deadline - state.turnStarted);
+  return Math.max(1, state.turnSeconds * 1000);
+}
+
+/** "23s", or "1:05" from a minute up. Counting down rounds up; counting up, down. */
+function clockText(ms: number, countingUp = false): string {
+  const s = countingUp ? Math.floor(ms / 1000) : Math.ceil(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
 /** What each seat took from the pots, splitting odd chips the way the server does. */
 function winnings(pots: { amount: number; seats: number[] }[]): Map<number, number> {
   const out = new Map<number, number>();
@@ -1295,4 +1499,212 @@ function useTurnAlerts(me: PokerMe | null, deadline: number | null, now: number)
       buzz([60, 80, 60]);
     }
   }, [hurry, deadline]);
+}
+
+// ---------------------------------------------------------------------------
+// Things moving on the table (see fx.ts for what moves when)
+// ---------------------------------------------------------------------------
+
+/** The phone asks for less motion: things just appear where they end up. */
+function reducedMotion(): boolean {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+const NO_FX: TableFx = { flights: [], cues: [], deal: null, board: null };
+
+interface LiveFx {
+  /** Everything still in the air. */
+  flights: Flight[];
+  deal: TableFx['deal'];
+  board: TableFx['board'];
+  /** False on the table's first showing: what's there already doesn't move. */
+  live: boolean;
+}
+
+/**
+ * What's moving on the table: worked out once for each new state against
+ * the one before, with everything still in flight kept going (a new move
+ * doesn't cut the last one short), and the sounds going off as things land.
+ * The pot goes to its winners once the result is on screen.
+ */
+function useTableFx(state: PokerTableState, geo: Geometry, result: PokerResult | null): LiveFx {
+  const prev = useRef<PokerTableState | null>(null);
+  const fx = useMemo(() => {
+    const next = tableFx(prev.current, state, geo);
+    // Less motion still keeps the sounds.
+    return reducedMotion() ? { ...NO_FX, cues: next.cues } : next;
+    // Once per state: `prev` is the one before it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, geo]);
+  const live = prev.current !== null;
+  useEffect(() => {
+    prev.current = state;
+  }, [state]);
+
+  const [flights, setFlights] = useState<(Flight & { until: number })[]>([]);
+  const timers = useRef(new Set<number>());
+  const later = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timers.current.delete(id);
+      fn();
+    }, ms);
+    timers.current.add(id);
+  }, []);
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach((id) => clearTimeout(id));
+  }, []);
+
+  const launch = useCallback(
+    (more: Flight[], cues: Cue[]) => {
+      const now = performance.now();
+      if (more.length > 0) {
+        const stamped = more.map((f) => ({ ...f, until: now + f.delay + f.duration + 80 }));
+        setFlights((fs) => {
+          const have = new Set(fs.map((f) => f.id));
+          return [...fs.filter((f) => f.until > now), ...stamped.filter((f) => !have.has(f.id))];
+        });
+        const last = Math.max(...stamped.map((f) => f.until)) - now;
+        later(() => setFlights((fs) => fs.filter((f) => f.until > performance.now())), last + 30);
+      }
+      for (const c of cues) later(() => sfx(c.sound), c.delay);
+    },
+    [later],
+  );
+
+  // Before the screen is painted, so nothing shows in its final place first.
+  useLayoutEffect(() => {
+    if (fx.flights.length > 0 || fx.cues.length > 0) launch(fx.flights, fx.cues);
+  }, [fx, launch]);
+
+  // The pot to its winners -- for a hand this phone watched being played,
+  // not one that was already over when the table opened.
+  const playing = useRef<number | null>(null);
+  useEffect(() => {
+    if (IN_PLAY.has(state.phase)) playing.current = state.handNo;
+  }, [state]);
+  const paid = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (!result || paid.current === result.handNo) return;
+    paid.current = result.handNo;
+    if (playing.current !== result.handNo) return;
+    const won = winFx(result, geo, 380, state.me?.seat ?? null);
+    launch(reducedMotion() ? [] : won.flights, won.cues);
+  }, [result, geo, launch, state.me?.seat]);
+
+  return { flights, deal: fx.deal, board: fx.board, live };
+}
+
+/** A number that counts its way to each new value instead of jumping. */
+function useTween(value: number, ms = 450): number {
+  const [shown, setShown] = useState(value);
+  const current = useRef(value);
+  const still = reducedMotion();
+  useEffect(() => {
+    const from = current.current;
+    if (from === value) return;
+    if (still) {
+      current.current = value;
+      return;
+    }
+    const start = performance.now();
+    let frame = 0;
+    const step = (t: number) => {
+      const p = Math.min(1, Math.max(0, (t - start) / ms));
+      const v = Math.round(from + (value - from) * (1 - Math.pow(1 - p, 3)));
+      current.current = v;
+      setShown(v);
+      if (p < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [value, ms, still]);
+  return still ? value : shown;
+}
+
+/** Cards and chips in the air, over everything else on the table. */
+function FlightLayer({ flights }: { flights: Flight[] }) {
+  return (
+    <div className="pk-fx" aria-hidden="true">
+      {flights.map((f) => (
+        <div
+          key={f.id}
+          className={`pk-fly pk-fly-${f.kind}`}
+          style={
+            {
+              '--fx': `${f.from.x}%`,
+              '--fy': `${f.from.y}%`,
+              '--tx': `${f.to.x}%`,
+              '--ty': `${f.to.y}%`,
+              '--delay': `${f.delay}ms`,
+              '--dur': `${f.duration}ms`,
+            } as CSSProperties
+          }
+        >
+          {f.kind === 'chips' ? (
+            <>
+              <span className="pk-chip" />
+              <span className="pk-chip" />
+            </>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A card that turns over as it arrives -- once, when it first appears on a
+ * table that's already showing. Fixed when it mounts, so a card that was
+ * there when the table opened stays still, and a re-render never sets one
+ * off again.
+ */
+function FlipCard({
+  flip,
+  delay,
+  ...card
+}: { flip: boolean; delay: number } & Omit<Parameters<typeof PlayingCard>[0], 'className' | 'style'>) {
+  const [motion] = useState(() => (flip && !reducedMotion() ? delay : null));
+  return (
+    <PlayingCard
+      {...card}
+      className={motion !== null ? 'pc-flip' : ''}
+      style={motion !== null ? ({ '--delay': `${motion}ms` } as CSSProperties) : undefined}
+    />
+  );
+}
+
+/** A face-down card at someone's seat, there the moment the dealt card lands on it. */
+function DealtCard({ land }: { land: number | undefined }) {
+  const [delay] = useState(() => (land !== undefined && !reducedMotion() ? land : null));
+  return (
+    <PlayingCard
+      size="sm"
+      className={delay !== null ? 'pk-arrive' : ''}
+      style={delay !== null ? ({ '--delay': `${delay}ms` } as CSSProperties) : undefined}
+    />
+  );
+}
+
+/** A bet in front of a player: each new amount pops up as its chips land. */
+function BetPill({ pos, live, children }: { pos: Point; live: boolean; children: ReactNode }) {
+  const [pop] = useState(() => live && !reducedMotion());
+  return (
+    <div className={`pk-bet ${pop ? 'pk-bet-in' : ''}`.trim()} style={{ left: `${pos.x}%`, top: `${pos.y}%` }}>
+      {children}
+    </div>
+  );
+}
+
+/** The dealer button and the blinds' markers, sliding on to the next players each hand. */
+function Marker({ pos, className, label, children }: { pos: Point; className: string; label: string; children: ReactNode }) {
+  return (
+    <div className={className} style={{ left: `${pos.x}%`, top: `${pos.y}%` }} role="img" aria-label={label}>
+      {children}
+    </div>
+  );
 }

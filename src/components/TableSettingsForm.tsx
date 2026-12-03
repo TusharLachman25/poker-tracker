@@ -6,7 +6,8 @@ import { Field } from './ui';
 const TIMERS = [15, 20, 30, 45, 60, 90, 120];
 const DEAL_DELAYS = [3, 5, 8, 10, 15, 20, 30, 45, 60];
 
-const seconds = (s: number) => (s < 60 ? `${s} seconds` : s === 60 ? '1 minute' : `${s / 60} minutes`);
+const seconds = (s: number) =>
+  s === 0 ? 'No limit' : s < 60 ? `${s} seconds` : s === 60 ? '1 minute' : `${s / 60} minutes`;
 
 /** Two or three mutually exclusive options, as one control. */
 function Choice<T extends string | boolean>({
@@ -100,7 +101,8 @@ export function TableSettingsForm({
             : null;
 
   // Keep the current values on offer even if they're not one of the usual ones.
-  const timers = [...new Set([...TIMERS, initial.turnSeconds])].sort((a, b) => a - b);
+  // No limit (0) goes last, after the longest clock.
+  const timers = [...[...new Set([...TIMERS, initial.turnSeconds])].filter((s) => s > 0).sort((a, b) => a - b), 0];
   const delays = [...new Set([...DEAL_DELAYS, initial.dealDelay])].sort((a, b) => a - b);
 
   return (
@@ -258,7 +260,8 @@ export function TableSettingsForm({
       </div>
       <p className="hint">
         Run out of time and you check if you can, or fold if you can&apos;t, then sit out until you
-        tap back in.
+        tap back in. On your turn you can take another minute as often as you like; once someone
+        has thought for a minute, the host can call the clock, leaving them 30 seconds.
         {handInPlay ? ' Blinds, buy-in and the raise rule change from the next hand; everything else straight away.' : ''}
       </p>
 

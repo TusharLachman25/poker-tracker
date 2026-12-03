@@ -15,6 +15,7 @@ class FakeAudio {
   resumes = 0;
   blips = 0;
   currentTime = 0;
+  sampleRate = 48_000;
   destination = {};
   notes: number[] = [];
 
@@ -35,7 +36,11 @@ class FakeAudio {
   createOscillator() {
     const osc = {
       type: '',
-      frequency: { value: 0 },
+      frequency: {
+        value: 0,
+        setValueAtTime: (v: number) => void (osc.frequency.value = v),
+        exponentialRampToValueAtTime: () => {},
+      },
       connect: <T>(next: T) => next,
       start: () => this.notes.push(osc.frequency.value),
       stop: () => {},
@@ -47,12 +52,22 @@ class FakeAudio {
     return { gain: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }, connect: <T>(next: T) => next };
   }
 
-  createBuffer() {
-    return {};
+  createBiquadFilter() {
+    return {
+      type: '',
+      frequency: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+      Q: { value: 0 },
+      connect: <T>(next: T) => next,
+    };
   }
 
+  createBuffer(_channels = 1, length = 1, sampleRate = 48_000) {
+    return { sampleRate, getChannelData: () => new Float32Array(length) };
+  }
+
+  /** Noise and the silent unlock sample both start one of these. */
   createBufferSource() {
-    return { buffer: null, connect: () => {}, start: () => void this.blips++ };
+    return { buffer: null as unknown, connect: <T>(next: T) => next, start: () => void this.blips++, stop: () => {} };
   }
 }
 
@@ -155,6 +170,42 @@ describe('the turn sound', () => {
     const d = await load();
     expect(() => d.unlockSound()).not.toThrow();
     expect(() => d.chime('turn')).not.toThrow();
+  });
+});
+
+describe('the sounds of cards and chips', () => {
+  it('play once the sound is going, under the same switch as the chime', async () => {
+    const d = await load('running');
+    d.sfx('chip');
+    expect(FakeAudio.made).toHaveLength(0);
+
+    d.unlockSound();
+    const ctx = FakeAudio.made[0];
+    d.sfx('check');
+    // Two knocks on the table.
+    expect(ctx.notes).toEqual([150, 150]);
+    const noise = ctx.blips;
+    d.sfx('deal');
+    expect(ctx.blips).toBe(noise + 1);
+    d.sfx('win');
+    expect(ctx.notes.slice(2)).toEqual([1046.5, 1318.5, 1568]);
+
+    d.setSoundEnabled(false);
+    d.sfx('win');
+    d.sfx('chips');
+    expect(ctx.notes).toHaveLength(5);
+    expect(ctx.blips).toBe(noise + 1);
+  });
+
+  it('never wait for the sound to come back: they belong to the moment', async () => {
+    const d = await load('running');
+    d.unlockSound();
+    const ctx = FakeAudio.made[0];
+    ctx.state = 'interrupted';
+    d.sfx('win');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ctx.resumes).toBe(0);
+    expect(ctx.notes).toEqual([]);
   });
 });
 

@@ -20,7 +20,7 @@ export function describeChanges(c: Partial<PokerSettings>, currency: string): st
   if (c.bigBlind !== undefined) parts.push(`the big blind to ${money(c.bigBlind, currency)}`);
   if (c.buyIn !== undefined) parts.push(`the buy-in to ${money(c.buyIn, currency)}`);
   if (c.maxSeats !== undefined) parts.push(`${c.maxSeats} seats`);
-  if (c.turnSeconds !== undefined) parts.push(`${c.turnSeconds}s to act`);
+  if (c.turnSeconds !== undefined) parts.push(c.turnSeconds === 0 ? 'no time limit' : `${c.turnSeconds}s to act`);
   if (c.anyRaise !== undefined) parts.push(c.anyRaise ? 'raises of any size' : 'the usual minimum raise');
   if (c.runTwice !== undefined) parts.push(c.runTwice ? 'running it twice allowed' : 'no running it twice');
   if (c.autoDeal !== undefined) parts.push(c.autoDeal ? 'hands dealing themselves' : 'the host dealing each hand');
@@ -90,6 +90,10 @@ export function describeEvent(e: PokerEvent, currency: string): string {
       return `${who} is now the host`;
     case 'timeout':
       return `${who} ran out of time`;
+    case 'extend':
+      return `${who} takes another minute`;
+    case 'clock':
+      return `${e.by || 'The host'} calls the clock on ${who}`;
     case 'sit':
       return `${who} sits down with ${amt}`;
     case 'rejoin':

@@ -80,11 +80,22 @@ in the payments plan, with no typing.
 - **A chime when it's your turn**, and a double pip with 5 seconds left
   (phones that can also buzz). On iPhone it stays quiet when the phone's on
   silent; on Android it plays at media volume. **Sound off** in the table's
-  menu turns it off on that phone.
+  menu turns it off on that phone, along with the card and chip sounds.
+- **It moves like a real table.** Cards are dealt round one at a time and
+  yours flip over as they land; the flop, turn and river turn over in the
+  middle; chips slide into each bet, sweep into the pot after every round,
+  and go to the winner. Folded cards fly into the muck, stacks count up and
+  down, and every deal, bet, check and fold has its sound. Phones set to
+  reduce motion get the same game without the movement.
+- **Everyone can see whose turn it is**: a glow under that player that moves
+  round the table as the turn passes, a **Thinking** label, and their name
+  and time left in the middle. **SB** and **BB** markers sit by the blinds,
+  next to the dealer button.
 - The screen stays on while you're sitting at a table, in the Android app and
   in browsers that allow it.
 - Everyone has a clock. Run out and you check if you can, fold if you can't,
   and sit out until you tap back in, so one dropped phone can't stall the game.
+  On your turn, **+1 min** adds a minute, as often as you like.
 - Rebuy between hands, sit out, or leave with what's in front of you (mid-hand
   that folds your cards; an all-in hand plays out first).
 - An all-in board runs out a street at a time. Hand history, per-player
@@ -103,7 +114,11 @@ change anything as the game goes on, and only they can deal, pause or end it:
 - **Next hand:** deals itself after a pause the host picks (3–60 seconds), or
   waits for the host to tap **Deal next hand**. **Pause** stops dealing after
   the hand in play.
-- **Buy-in, seats, time to act, table name.**
+- **Time to act:** 15 seconds to 2 minutes, or **no limit**.
+- **Call the clock** on anyone who has been thinking for over a minute: they
+  get 30 seconds and can't take more time. It's the host's answer to a slow
+  player, and to someone who walks off at a table with no time limit.
+- **Buy-in, seats, table name.**
 
 Blinds, buy-in and the raise rule change from the next hand; everything else
 straight away, and every change shows in the hand history. If the host leaves,

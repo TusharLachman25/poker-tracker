@@ -140,6 +140,7 @@ export interface MeState {
   cards: number[] | null;
   best: string | null;
   isTurn: boolean;
+  canExtend: boolean;
   toCall: number;
   canCheck: boolean;
   canCall: boolean;
@@ -203,6 +204,11 @@ export interface TableState {
   minRaise: number;
   toAct: number | null;
   deadline: number | null;
+  turnStarted: number | null;
+  clock: boolean;
+  sbSeat: number | null;
+  bbSeat: number | null;
+  serverNow: number;
   nextHandAt: number | null;
   closedAt: number | null;
   endRequested: boolean;
@@ -404,6 +410,29 @@ export class Table {
     });
   }
 
+  /** Another minute on your own clock. */
+  async extend(seat: number): Promise<TableState> {
+    return call<TableState>(this.db, 'poker_extend', {
+      p_group: GROUP, p_secret: SECRET, p_table: this.id, p_token: this.token(seat),
+    });
+  }
+
+  /** The host calls the clock on whoever is thinking. */
+  async callClock(asSeat?: number): Promise<TableState> {
+    const { p_token, p_host_token } = this.hostArgs(asSeat);
+    return call<TableState>(this.db, 'poker_call_clock', {
+      p_group: GROUP, p_secret: SECRET, p_table: this.id, p_token, p_host_token,
+    });
+  }
+
+  /** As if whoever is thinking had been at it this long already. */
+  async thinkFor(seconds: number): Promise<void> {
+    await this.db.query(
+      `update poker_tables set turn_started = now() - make_interval(secs => $2) where id = $1`,
+      [this.id, seconds],
+    );
+  }
+
   async claimHost(seat: number): Promise<TableState> {
     return call<TableState>(this.db, 'poker_claim_host', {
       p_group: GROUP, p_secret: SECRET, p_table: this.id, p_token: this.token(seat),
@@ -440,10 +469,10 @@ export class Table {
     return this.view();
   }
 
-  /** Run the clock past the current player's turn. */
+  /** Run the clock past the current player's turn, if there is a clock. */
   async expireTurn(): Promise<TableState> {
     await this.db.query(
-      `update poker_tables set deadline = now() - interval '1 minute' where id = $1`,
+      `update poker_tables set deadline = now() - interval '1 minute' where id = $1 and deadline is not null`,
       [this.id],
     );
     return this.view();

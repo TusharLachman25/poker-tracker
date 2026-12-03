@@ -23,6 +23,7 @@ export interface PokerSettings {
   bigBlind: number;
   buyIn: number;
   maxSeats: number;
+  /** 0 for no limit. */
   turnSeconds: number;
   anyRaise: boolean;
   runTwice: boolean;
@@ -58,6 +59,8 @@ export interface PokerMe {
   /** "Two pair, kings and sevens", once the flop is out. */
   best: string | null;
   isTurn: boolean;
+  /** Your turn, on a clock the host hasn't called: another minute is yours to take. */
+  canExtend?: boolean;
   toCall: number;
   canCheck: boolean;
   canCall: boolean;
@@ -132,6 +135,8 @@ export interface PokerEvent {
   twice?: boolean;
   later?: boolean;
   changes?: Partial<PokerSettings>;
+  /** Who called the clock. */
+  by?: string | null;
 }
 
 /** What one person has put on and taken off the table. */
@@ -180,8 +185,18 @@ export interface PokerTableState {
   currentBet: number;
   minRaise: number;
   toAct: number | null;
-  /** When the player to act runs out of time -- or, while deciding, the vote does. */
+  /**
+   * When the player to act runs out of time -- or, while deciding, the vote
+   * does. Null with no time limit, until the host calls the clock.
+   */
   deadline: number | null;
+  /** When the player to act began thinking. (Absent from a 1.4 database.) */
+  turnStarted?: number | null;
+  /** The host has called the clock on the player to act. */
+  clock?: boolean;
+  /** Who posted this hand's blinds: no small blind at a single-blind table. */
+  sbSeat?: number | null;
+  bbSeat?: number | null;
   nextHandAt: number | null;
   /** Hands turned face up while all-in players decide how to run it. */
   revealed: { seat: number; cards: number[] }[];

@@ -131,15 +131,21 @@ for the whole group.
   home game could sneak a look. Cards still to come don't exist until they're
   dealt, so not even they can see the turn or river early.
 - **The clock:** each table has a time to act (30 seconds unless you choose
-  otherwise). Run out and you check if you can or fold if you can't, then sit
-  out until you tap **I'm back**. A dropped connection never stalls the table.
+  otherwise, or no limit). Run out and you check if you can or fold if you
+  can't, then sit out until you tap **I'm back**. A dropped connection never
+  stalls a table with a clock. On your turn, **+1 min** adds a minute, as
+  often as you like. Once someone has been thinking for a minute, the host
+  gets **Call the clock**: that player has 30 seconds left and can't take
+  more time. At a table with no limit, that's how the host moves on from
+  someone who has walked away.
   A move you've lined up (Check/Fold, Call any and so on) is played by the
   server, so it still happens if your phone locks.
-- **Sound:** a chime when it's your turn and a warning with 5 seconds left.
-  Phones only allow sound once you've tapped the screen, so after reopening a
-  table you're already sitting at, tap it once. On iPhone the silent switch
-  mutes it; on Android it follows media volume. Each phone can turn it off
-  under the table's menu → **Sound off**.
+- **Sound:** a chime when it's your turn and a warning with 5 seconds left,
+  plus the sounds of cards and chips. Phones only allow sound once you've
+  tapped the screen, so after reopening a table you're already sitting at,
+  tap it once. On iPhone the silent switch mutes it; on Android it follows
+  media volume. Each phone can turn it all off under the table's menu →
+  **Sound off**.
 - **Switching phones mid-game:** open the table on the new phone as the same
   player and tap **Play from this phone instead**. Your seat and chips come
   with you once the old phone has been quiet for half a minute.

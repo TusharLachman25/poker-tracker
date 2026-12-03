@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { cardName, rankLabel, suitOf, type Suit } from '../lib/poker/cards';
 
 /**
@@ -33,6 +34,7 @@ export function PlayingCard({
   dim = false,
   glow = false,
   className = '',
+  style,
 }: {
   /** 0..51, or null/undefined for a face-down card. */
   card?: number | null;
@@ -42,14 +44,16 @@ export function PlayingCard({
   /** Part of the winning hand. */
   glow?: boolean;
   className?: string;
+  /** For timing an animation: `--delay`. */
+  style?: CSSProperties;
 }) {
   const cls = ['pc', `pc-${size}`, dim ? 'pc-dim' : '', glow ? 'pc-glow' : '', className].filter(Boolean).join(' ');
   if (card === null || card === undefined) {
-    return <div className={`${cls} pc-back`} role="img" aria-label="Face-down card" />;
+    return <div className={`${cls} pc-back`} style={style} role="img" aria-label="Face-down card" />;
   }
   const suit = suitOf(card);
   return (
-    <div className={`${cls} pc-${suit}`} role="img" aria-label={cardName(card)}>
+    <div className={`${cls} pc-${suit}`} style={style} role="img" aria-label={cardName(card)}>
       <span className="pc-rank">{rankLabel(card)}</span>
       <SuitIcon suit={suit} className="pc-pip" />
       {size !== 'sm' ? <SuitIcon suit={suit} className="pc-big" /> : null}
