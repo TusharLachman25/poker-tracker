@@ -15,6 +15,7 @@
     "android:release": "npm run android:sync && cd android && gradlew.bat assembleRelease",
     "android:open": "npx cap open android",
     "smoke": "node scripts/smoke-test.mjs",
+    "e2e:poker": "node scripts/poker-e2e.mjs",
     "deploy": "npm run build && node scripts/deploy-pages.mjs"
   },
   "dependencies": {
@@ -28,6 +29,7 @@
     "@capacitor/android": "^8.5.2",
     "@capacitor/cli": "^8.5.2",
     "@capacitor/core": "^8.5.2",
+    "@electric-sql/pglite": "^0.5.16",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",

@@ -469,3 +469,590 @@ select.input { appearance: none; background-image: none; }
 
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .center { text-align: center; }
+
+/* ==========================================================================
+   Online play
+   ========================================================================== */
+
+/* --- Lobby ---------------------------------------------------------------- */
+
+.pk-avatars { display: flex; }
+.pk-avatars .avatar { box-shadow: 0 0 0 2px var(--felt-700); }
+.pk-avatars .avatar + .avatar { margin-left: -7px; }
+.pk-pill-icon { width: 13px; height: 13px; }
+
+/* --- Playing cards -------------------------------------------------------- */
+
+.pc {
+  --w: 44px;
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--w);
+  height: calc(var(--w) * 1.4);
+  border-radius: calc(var(--w) * 0.13);
+  background: linear-gradient(170deg, #ffffff, #f3f1e8);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  color: #16181d;
+  overflow: hidden;
+  user-select: none;
+  animation: pc-in 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.pc-sm { --w: 28px; }
+.pc-md { --w: 42px; }
+.pc-lg { --w: 58px; }
+
+.pc-rank {
+  position: absolute;
+  left: 8%;
+  top: 4%;
+  font-size: calc(var(--w) * 0.43);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.06em;
+}
+
+.pc-pip {
+  position: absolute;
+  left: 9%;
+  top: calc(var(--w) * 0.5);
+  width: calc(var(--w) * 0.3);
+  height: calc(var(--w) * 0.3);
+}
+
+.pc-big {
+  position: absolute;
+  right: 7%;
+  bottom: 6%;
+  width: calc(var(--w) * 0.56);
+  height: calc(var(--w) * 0.56);
+}
+
+.pc-sm .pc-rank { left: 0; right: 0; top: 6%; text-align: center; font-size: 14px; }
+.pc-sm .pc-pip { left: 50%; top: 50%; width: 13px; height: 13px; transform: translateX(-50%); }
+
+.pc-spades { color: #16181d; }
+.pc-hearts { color: #d3263a; }
+.pc-diamonds { color: #1c6bd4; }
+.pc-clubs { color: #14884a; }
+
+.pc-back {
+  background: repeating-linear-gradient(45deg, #922538 0 3px, #771b2c 3px 6px);
+  box-shadow: inset 0 0 0 2px #f1e4c3, inset 0 0 0 3px #771b2c, 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.pc-slot {
+  background: rgba(0, 0, 0, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  animation: none;
+}
+
+.pc-dim { filter: brightness(0.5) saturate(0.5); }
+.pc-glow { box-shadow: 0 0 0 2px var(--gold), 0 0 14px rgba(227, 179, 65, 0.6); }
+
+@keyframes pc-in {
+  from { transform: translateY(-6px) scale(0.9); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+/* --- The table screen ----------------------------------------------------- */
+
+.pk-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--felt-900);
+  background-image: radial-gradient(900px 600px at 50% 40%, #13261f 0%, transparent 70%);
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+  overflow: hidden;
+}
+
+.pk-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.pk-scroll { overflow-y: auto; }
+
+.pk-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 4px;
+  min-height: 52px;
+}
+
+.pk-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+.pk-sub { font-size: 11.5px; color: var(--text-dim); margin-top: 1px; }
+
+.pk-loading {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.pk-area {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 320px;
+  margin: 0 6px;
+}
+
+.pk-felt {
+  position: absolute;
+  inset: 9% 9%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 38%, #227353 0%, #185a40 52%, #11402e 100%);
+  box-shadow:
+    inset 0 0 36px rgba(0, 0, 0, 0.45),
+    0 0 0 7px #2c1e13,
+    0 0 0 8px rgba(227, 179, 65, 0.4),
+    0 0 0 13px #1b120b,
+    0 16px 40px rgba(0, 0, 0, 0.6);
+}
+
+/* Seats sit on the rail: placed by their centre. */
+.pk-seat {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 86px;
+  transform: translate(-50%, -50%);
+}
+
+/* Cards sit just above the name plate, fully in view: at showdown they're
+   what everyone is looking at. */
+.pk-seat-cards {
+  display: flex;
+  gap: 3px;
+  height: 39px;
+  margin-bottom: 3px;
+  z-index: 1;
+}
+
+.pk-seat.mine .pk-seat-cards { display: none; }
+
+.pk-plate {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 7px 7px 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(9, 17, 15, 0.94);
+  box-shadow: var(--shadow);
+  transition: border-color 0.2s, box-shadow 0.2s, opacity 0.2s;
+}
+
+.pk-plate .avatar { width: 26px; height: 26px; font-size: 10.5px; }
+
+.pk-name {
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pk-stack {
+  font-size: 11.5px;
+  font-weight: 750;
+  line-height: 1.25;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pk-seat.turn .pk-plate {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(227, 179, 65, 0.3), 0 0 18px rgba(227, 179, 65, 0.35);
+}
+
+.pk-seat.winner .pk-plate {
+  border-color: var(--win);
+  box-shadow: 0 0 0 2px rgba(61, 220, 132, 0.3), 0 0 18px rgba(61, 220, 132, 0.35);
+}
+
+.pk-seat.folded .pk-plate,
+.pk-seat.away .pk-plate { opacity: 0.5; }
+
+.pk-timer {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.pk-timer > i,
+.pk-turnbar > i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  border-radius: inherit;
+  transition: width 0.25s linear;
+}
+
+.pk-timer.low > i,
+.pk-turnbar.low > i { background: var(--loss); }
+
+.pk-tag {
+  margin-top: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--text-dim);
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pk-tag-allin { color: #ffd479; background: rgba(227, 179, 65, 0.2); }
+.pk-tag-win { color: var(--win); background: rgba(61, 220, 132, 0.16); font-size: 10.5px; letter-spacing: 0; }
+.pk-tag-fold { color: var(--text-faint); }
+
+.pk-seat-empty { width: auto; }
+
+.pk-empty {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+button.pk-empty { cursor: pointer; transition: border-color 0.15s, color 0.15s, transform 0.1s; }
+button.pk-empty:hover { border-color: var(--gold); color: var(--gold); }
+button.pk-empty:active { transform: scale(0.94); }
+
+.pk-empty-faint { width: 14px; height: 14px; border-style: solid; border-color: rgba(255, 255, 255, 0.08); background: rgba(0, 0, 0, 0.2); }
+
+.pk-bet {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 3px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.pk-chip {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #f6d77d 0 30%, #c08a26 33% 62%, #f6d77d 64% 72%, #c08a26 75%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.pk-dealer {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fbfaf5;
+  color: #16181d;
+  font-size: 11px;
+  font-weight: 850;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
+  transform: translate(-50%, -50%);
+}
+
+.pk-center {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  width: 76%;
+  text-align: center;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.pk-board { display: flex; gap: 4px; }
+
+.pk-pot {
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.38);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pk-status { min-height: 18px; color: var(--text-dim); font-size: 12.5px; line-height: 1.45; }
+.pk-status strong { color: var(--text); font-weight: 700; }
+.pk-yours { color: var(--gold) !important; }
+.pk-result { color: var(--text); font-size: 12.5px; }
+.pk-potname, .pk-hand { color: var(--text-dim); }
+.pk-next { margin-top: 3px; color: var(--text-faint); font-size: 11.5px; }
+
+.pk-notice {
+  margin: 4px 12px 0;
+  padding: 9px 12px;
+  border: 1px solid rgba(227, 179, 65, 0.3);
+  border-radius: var(--radius-sm);
+  background: rgba(227, 179, 65, 0.1);
+  color: #f0d69a;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* --- Your hand and your buttons ------------------------------------------- */
+
+.pk-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 4px;
+}
+
+.pk-hero-cards { display: flex; gap: 6px; }
+.pk-hero-info { flex: 1; min-width: 0; }
+
+.pk-best {
+  min-height: 20px;
+  font-size: 15px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pk-mine { margin-top: 2px; color: var(--text-dim); font-size: 12px; }
+
+.pk-turnbar {
+  position: relative;
+  height: 18px;
+  margin-top: 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.pk-turnbar > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pk-hero-turn .pk-best { color: var(--gold); }
+
+.pk-actions {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+
+.pk-actions .btn {
+  flex: 1;
+  min-width: 0;
+  padding: 15px 6px;
+  border-radius: 13px;
+  font-size: 15px;
+}
+
+.pk-fold { color: #ffb3b3; border-color: rgba(255, 107, 107, 0.35); background: rgba(255, 107, 107, 0.1); }
+.pk-call, .pk-check { border-color: rgba(61, 220, 132, 0.35); background: rgba(61, 220, 132, 0.12); color: #b8f5d2; }
+
+.pk-raise {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 12px 12px;
+}
+
+.pk-presets { display: flex; gap: 6px; }
+.pk-presets .btn { flex: 1; min-width: 0; padding: 8px 2px; font-size: 12.5px; }
+.pk-raise .row .btn { padding: 14px 12px; border-radius: 13px; }
+
+.pk-slider { height: 28px; accent-color: var(--gold); }
+.pk-amount { width: 96px; padding: 9px 10px; }
+
+.pk-wait {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 16px 18px;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.pk-wait a { color: var(--gold); text-decoration: underline; }
+
+/* --- The host, house rules, running it twice -------------------------------- */
+
+/* Two or three options as one control (table settings). */
+.seg {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--felt-900);
+}
+
+.seg-opt {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.seg-opt.active { background: var(--felt-600); color: var(--gold); box-shadow: inset 0 0 0 1px rgba(227, 179, 65, 0.35); }
+
+.pk-host-pill { padding: 2px 8px; font-size: 10.5px; }
+.pk-crown { color: var(--gold); font-size: 10px; }
+
+.pk-board { position: relative; align-items: center; }
+
+.pk-board-label {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+/* Two boards stacked: a little smaller, so both fit with the result. */
+.pk-center-twice { gap: 5px; }
+.pk-center-twice .pc-md { --w: 36px; }
+
+.pk-tag-vote { color: #b3dcff; background: rgba(92, 184, 255, 0.18); }
+
+.pk-vote { padding: 6px 0 0; }
+
+.pk-vote-q {
+  padding: 0 16px 6px;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.pk-hostbar, .pk-showbar { padding-bottom: 0; }
+
+/* Lined-up moves, while others act. */
+.pk-pre { padding: 8px 12px 12px; }
+
+.pk-pre-label {
+  margin: 0 2px 7px;
+  color: var(--text-dim);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.pk-pre-row { display: flex; gap: 7px; }
+
+.pk-pre-opt {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 4px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.pk-pre-opt.active {
+  border-style: solid;
+  border-color: var(--gold);
+  background: rgba(227, 179, 65, 0.14);
+  color: var(--gold);
+}
+
+.pk-pre-opt:disabled { opacity: 0.5; }
+
+/* --- Hand history (in the table menu) -------------------------------------- */
+
+.pk-history {
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 6px 2px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.pk-log { padding: 2px 0; color: var(--text-dim); }
+.pk-log-hand { margin-top: 8px; color: var(--text-faint); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.pk-log-win { color: var(--win); font-weight: 650; }
+.pk-log-board { color: var(--text); }
+
+/* Short phones: smaller cards, so the table keeps its room. */
+@media (max-height: 700px) {
+  .pc-md { --w: 36px; }
+  .pc-lg { --w: 48px; }
+  .pk-actions .btn { padding: 12px 6px; }
+  .pk-seat-cards { height: 34px; }
+  .pc-sm { --w: 24px; }
+  .pc-sm .pc-rank { font-size: 12px; }
+  .pc-sm .pc-pip { width: 11px; height: 11px; }
+}
+
+@media (min-width: 520px) {
+  .pc-md { --w: 48px; }
+  .pk-seat { width: 96px; }
+}

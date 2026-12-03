@@ -133,6 +133,21 @@ export const SpadeIcon = ({ className }: Props) => (
   </svg>
 );
 
+/** A poker chip: the Play tab. */
+export const ChipIcon = ({ className }: Props) => (
+  <svg {...base} className={cx(className)} aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="4.4" />
+    <path d="M12 3v3.2M12 17.8V21M3 12h3.2M17.8 12H21M5.6 5.6l2.3 2.3M16.1 16.1l2.3 2.3M5.6 18.4l2.3-2.3M16.1 7.9l2.3-2.3" />
+  </svg>
+);
+
+export const DotsIcon = ({ className }: Props) => (
+  <svg {...base} className={cx(className)} aria-hidden="true">
+    <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" strokeWidth={3.2} />
+  </svg>
+);
+
 export const CashIcon = ({ className }: Props) => (
   <svg {...base} className={cx(className)} aria-hidden="true">
     <rect x="2.5" y="6" width="19" height="12" rx="2.5" />

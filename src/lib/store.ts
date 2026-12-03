@@ -94,6 +94,12 @@ interface Store {
 
   saveSession: (session: Session) => void;
   deleteSession: (id: ID) => void;
+  /**
+   * File a finished online game as a session, once. Returns false if this
+   * ledger already has it, including as a deletion: a game someone removed
+   * from the sessions stays removed.
+   */
+  recordOnlineGame: (session: Session) => boolean;
 
   savePayment: (payment: Payment) => void;
   deletePayment: (id: ID) => void;
@@ -337,6 +343,27 @@ export const useStore = create<Store>((set, get) => ({
       describeSession(next, currency),
       before ? diffSession(before, next, ledger.players, currency) : undefined,
     );
+  },
+
+  recordOnlineGame(session) {
+    const ledger = get().ledger;
+    if (ledger.sessions.some((s) => s.id === session.id)) return false;
+    const next: Session = {
+      ...session,
+      entries: session.entries.filter((e: Entry) => e.buyIn !== 0 || e.cashOut !== 0),
+      updatedAt: Date.now(),
+    };
+    commitLogged(
+      set,
+      { ...ledger, sessions: [...ledger.sessions, next] },
+      get().actor(),
+      // An ordinary session as far as every version of the app is concerned,
+      // so phones that haven't updated still show it properly.
+      'session.create',
+      describeSession(next, ledger.settings.currency),
+      'Recorded from the online table',
+    );
+    return true;
   },
 
   deleteSession(id) {

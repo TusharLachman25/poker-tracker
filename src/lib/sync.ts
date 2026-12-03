@@ -55,8 +55,9 @@ let cached: { key: string; client: SupabaseClient } | null = null;
 /**
  * The Supabase SDK is ~350 kB and only matters once sharing is switched on,
  * so it is pulled in on first use rather than shipped in the initial bundle.
+ * Online play shares the same client, and with it the one realtime socket.
  */
-async function client(cfg: SyncConfig): Promise<SupabaseClient> {
+export async function client(cfg: SyncConfig): Promise<SupabaseClient> {
   const key = `${cfg.url}|${cfg.anonKey}`;
   if (!cached || cached.key !== key) {
     const { createClient } = await import('@supabase/supabase-js');

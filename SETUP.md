@@ -13,6 +13,14 @@ means only people you've sent the code to can see your numbers.
 Budget about five minutes. The free tier is far more than a home game needs, and
 there's no credit card.
 
+> **Already sharing, and want online play — or an update to it?** Only the
+> person who owns the Supabase project does anything: open the project's
+> **SQL Editor**, paste in the whole of `supabase/schema.sql` again, and click
+> **Run**. It's safe on a project that's in use — it adds what's missing, keeps
+> any game already going, and leaves your ledger alone. Everyone else just
+> opens the app. Do this whenever the Play tab says your group's database
+> needs a one-time update.
+
 ---
 
 ## 1. Create the Supabase project
@@ -30,8 +38,9 @@ there's no credit card.
 3. Open `supabase/schema.sql` from this project, copy the whole file, paste it in.
 4. Click **Run**.
 
-You should see "Success. No rows returned." That's correct — it created a table
-and three functions, not data.
+You should see "Success. No rows returned." That's correct — it created tables
+and functions, not data. The same file sets up online play, so there's nothing
+extra to do for that.
 
 ## 3. Copy your two values
 
@@ -95,6 +104,51 @@ locally gets merged in rather than thrown away.
   from another phone's older copy.
 - Offline is fine. Changes queue locally and go up next time you have signal.
 
+## Online play
+
+Once sharing is on, the **Play** tab lists your group's tables. Someone taps
+**Start a table** and becomes its host; everyone else opens it and taps a
+seat. When the game ends — the host taps **End the game** in the table's menu,
+or the last player leaves — every buy-in and cash-out goes into **Sessions**
+for the whole group.
+
+- **Who you are:** sitting down uses the player this phone is set to (Play asks
+  the first time, or **Settings → Who's using this phone**). Results go on that
+  player's line in the standings.
+- **The host** sets the stakes (two blinds or a single blind), the buy-in, the
+  time to act, whether raises can be any size, whether running it twice is
+  allowed, and whether each hand deals itself or waits for them to tap
+  **Deal next hand**. They can change any of it mid-game from the table's menu
+  (new blinds and buy-in start with the next hand), pause dealing, and end the
+  game. Nobody else can. If the host leaves, the next player round the table
+  takes over; if they disappear without leaving, anyone sitting there can
+  **Take over as host** once they've been gone a couple of minutes.
+- **The cards are dealt by your Supabase project,** not by anyone's phone, so
+  nobody can peek at someone else's hand from the app — including by poking
+  around in the browser. One honest caveat: the person who owns the Supabase
+  project could, in principle, open the table data in the dashboard while a
+  hand is being played and see dealt cards — the same way whoever deals a
+  home game could sneak a look. Cards still to come don't exist until they're
+  dealt, so not even they can see the turn or river early.
+- **The clock:** each table has a time to act (30 seconds unless you choose
+  otherwise). Run out and you check if you can or fold if you can't, then sit
+  out until you tap **I'm back**. A dropped connection never stalls the table.
+  A move you've lined up (Check/Fold, Call any and so on) is played by the
+  server, so it still happens if your phone locks.
+- **Sound:** a chime when it's your turn and a warning with 5 seconds left.
+  Phones only allow sound once you've tapped the screen, so after reopening a
+  table you're already sitting at, tap it once. On iPhone the silent switch
+  mutes it; on Android it follows media volume. Each phone can turn it off
+  under the table's menu → **Sound off**.
+- **Switching phones mid-game:** open the table on the new phone as the same
+  player and tap **Play from this phone instead**. Your seat and chips come
+  with you once the old phone has been quiet for half a minute.
+- **Instant updates** use Supabase Realtime, which is on by default for new
+  projects. If it's switched off, the game still works; it's just a second or
+  two slower to show other people's moves.
+- A table nobody has touched for 12 hours is closed automatically and everyone
+  is paid out, so a forgotten game can't hold chips hostage.
+
 ## Who can see your numbers
 
 Anyone with the group name and password can read and edit that group's ledger.
@@ -124,6 +178,16 @@ exists under **Table Editor**.
 
 **Nothing syncs and there's no error** — check Settings shows your group name. If
 it offers "Set up sharing" instead, that device isn't connected.
+
+**"Your group's database needs a one-time update for online play"** — the
+Supabase project was set up before online play existed, or before the latest
+version of it. Whoever owns it re-runs `supabase/schema.sql` in the SQL Editor
+(safe on a live project, games in progress included), then everyone reopens
+the Play tab.
+
+**"You're already sitting at this table on another device"** — your old phone
+is still connected. Leave the table there, or wait half a minute after closing
+the app on it, then try again.
 
 **Numbers look wrong after joining** — a device joining a group merges its local
 data in. If someone had test sessions on their phone, those are now in the group.

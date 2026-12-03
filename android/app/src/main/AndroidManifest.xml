@@ -38,4 +38,7 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- A short buzz when it's your turn at an online table. No prompt: it's
+         a normal permission, granted on install. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 </manifest>
