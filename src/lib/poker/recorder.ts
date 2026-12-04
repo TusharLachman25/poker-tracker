@@ -8,6 +8,9 @@ type Finished = Parameters<typeof sessionFromTable>[0];
 /** Games this phone has already lined up to record, so each is handled once. */
 const scheduled = new Set<string>();
 
+/** How long after a game ends a phone may still file it. */
+const FILE_WITHIN_MS = 30 * 24 * 60 * 60 * 1000;
+
 /**
  * Make sure a finished online game ends up in Sessions, exactly once.
  *
@@ -17,6 +20,10 @@ const scheduled = new Set<string>();
  */
 export function recordWhenFinished(t: Finished & Pick<PokerTableSummary, 'entries'>): void {
   if (!t.closedAt || scheduled.has(t.id)) return;
+  // The Play tab lists a month of finished games, and long before then every
+  // phone has filed it. Past that, a deletion's marker in the ledger may have
+  // been tidied away, so filing an old game now could bring a deleted one back.
+  if (Date.now() - t.closedAt > FILE_WITHIN_MS) return;
   const session = sessionFromTable(t);
   if (!session) return;
   const { ledger, whoAmI, sync } = useStore.getState();

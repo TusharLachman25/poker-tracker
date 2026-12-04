@@ -154,6 +154,10 @@ for the whole group.
   two slower to show other people's moves.
 - A table nobody has touched for 12 hours is closed automatically and everyone
   is paid out, so a forgotten game can't hold chips hostage.
+- **Deleting a finished game** (the bin next to it on the Play tab) removes
+  the table and its hand history from your Supabase project, and the night
+  from the group's ledger: Sessions, the leaderboard, stats and the payments
+  plan, on every phone. It can't be undone.
 
 ## Who can see your numbers
 

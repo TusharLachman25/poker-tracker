@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar, EmptyState, Sheet, formatDate } from '../components/ui';
-import { CheckIcon, ChevronIcon, ChipIcon, PlusIcon } from '../components/icons';
+import { CheckIcon, ChevronIcon, ChipIcon, PlusIcon, TrashIcon } from '../components/icons';
 import { TableSettingsForm } from '../components/TableSettingsForm';
 import { isoDate } from '../lib/dates';
 import { money } from '../lib/money';
 import { pokerApi, asPokerError } from '../lib/poker/api';
-import { blindsLabel, onlineSessionId, parseStakes } from '../lib/poker/record';
+import { blindsLabel, onlineSessionId, parseStakes, sessionFromTable } from '../lib/poker/record';
 import { recordWhenFinished } from '../lib/poker/recorder';
 import { saveHostToken } from '../lib/poker/seats';
 import { usePokerLobby } from '../lib/poker/useTable';
 import type { PokerSettings, PokerTableSummary } from '../lib/poker/types';
 import { useStore } from '../lib/store';
+import { syncNow } from '../lib/useSync';
 
 /** The Play tab: the group's tables, and the way into one. */
 export function Play() {
@@ -39,14 +40,19 @@ function Lobby() {
   const navigate = useNavigate();
   const { tables, error, reload } = usePokerLobby();
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<PokerTableSummary | null>(null);
   const sessions = useStore((s) => s.ledger.sessions);
   const currency = useStore((s) => s.ledger.settings.currency);
   const identified = useStore((s) => s.ledger.players.some((p) => p.id === s.whoAmI && !p.deleted));
 
   const open = useMemo(() => (tables ?? []).filter((t) => !t.closedAt), [tables]);
+  // A game deleted -- here, or from Sessions -- is gone from the list too.
   const finished = useMemo(
-    () => (tables ?? []).filter((t) => t.closedAt && t.handNo > 0),
-    [tables],
+    () =>
+      (tables ?? []).filter(
+        (t) => t.closedAt && t.handNo > 0 && !sessions.some((s) => s.id === onlineSessionId(t.id) && s.deleted),
+      ),
+    [tables, sessions],
   );
 
   // Any finished game that isn't in Sessions yet gets recorded.
@@ -114,6 +120,7 @@ function Lobby() {
                 table={t}
                 recorded={sessions.some((s) => s.id === onlineSessionId(t.id) && !s.deleted)}
                 currency={currency}
+                onDelete={() => setDeleting(t)}
               />
             ))}
           </div>
@@ -124,6 +131,17 @@ function Lobby() {
         Cards are dealt by your group&apos;s server, so nobody can see a hand that isn&apos;t
         theirs. When a game ends, it&apos;s added to Sessions for everyone.
       </p>
+
+      {deleting ? (
+        <DeleteGameSheet
+          table={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            void reload();
+          }}
+        />
+      ) : null}
 
       {creating ? (
         <CreateTableSheet
@@ -272,10 +290,12 @@ function FinishedRow({
   table: t,
   recorded,
   currency,
+  onDelete,
 }: {
   table: PokerTableSummary;
   recorded: boolean;
   currency: string;
+  onDelete: () => void;
 }) {
   const results = [...t.entries]
     .map((e) => ({ name: e.name, net: e.cashedOut - e.boughtIn }))
@@ -301,14 +321,83 @@ function FinishedRow({
     </>
   );
 
-  return recorded ? (
-    <Link className="lb-row" to={`/sessions/${onlineSessionId(t.id)}`}>
-      {body}
-    </Link>
-  ) : (
-    <div className="lb-row" style={{ cursor: 'default' }}>
-      {body}
+  return (
+    <div className="lb-row pk-finished">
+      {recorded ? (
+        <Link className="pk-finished-main" to={`/sessions/${onlineSessionId(t.id)}`}>
+          {body}
+        </Link>
+      ) : (
+        <div className="pk-finished-main" style={{ cursor: 'default' }}>
+          {body}
+        </div>
+      )}
+      <button className="btn btn-ghost btn-icon pk-finished-delete" aria-label={`Delete ${t.name}`} onClick={onDelete}>
+        <TrashIcon />
+      </button>
     </div>
+  );
+}
+
+/**
+ * Deleting a finished game, everywhere: the table from the server, and its
+ * night from the books -- Sessions, the leaderboard, the stats and the
+ * payments plan -- for the whole group.
+ */
+function DeleteGameSheet({
+  table: t,
+  onClose,
+  onDeleted,
+}: {
+  table: PokerTableSummary;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const sync = useStore((s) => s.sync);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const remove = async () => {
+    if (!sync || busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await pokerApi.deleteTable(sync, t.id);
+      // Out of the books: the night as filed, or as it would have been.
+      const { ledger, deleteOnlineGame } = useStore.getState();
+      const session = ledger.sessions.find((s) => s.id === onlineSessionId(t.id)) ?? sessionFromTable(t);
+      if (session) deleteOnlineGame(session);
+      void syncNow();
+      onDeleted();
+    } catch (e) {
+      setProblem(asPokerError(e).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet title={`Delete ${t.name}?`} onClose={onClose}>
+      <p style={{ fontSize: 14, lineHeight: 1.6, color: 'var(--text-dim)', marginBottom: 10 }}>
+        The game comes off the leaderboard, the player stats and the payments plan, and out of
+        Sessions, for everyone in the group. Its hand history goes too. This can&apos;t be undone.
+      </p>
+      <p style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--text-faint)', marginBottom: 18 }}>
+        Anything already paid to settle up for it stays recorded as a payment.
+      </p>
+      {problem ? (
+        <div className="banner banner-error" style={{ marginBottom: 12 }}>
+          <span>{problem}</span>
+        </div>
+      ) : null}
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn grow" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+        <button className="btn btn-danger grow" onClick={() => void remove()} disabled={busy}>
+          {busy ? 'Deleting…' : 'Delete game'}
+        </button>
+      </div>
+    </Sheet>
   );
 }
 

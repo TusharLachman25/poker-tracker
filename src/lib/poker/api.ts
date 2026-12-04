@@ -144,6 +144,9 @@ export const pokerApi = {
   extend: (cfg: SyncConfig, table: string, token: string) =>
     rpc<PokerTableState>(cfg, 'poker_extend', { p_table: table, p_token: token }),
 
+  /** Delete a finished game from the server: the table, its results and its history. */
+  deleteTable: (cfg: SyncConfig, table: string) => rpc<null>(cfg, 'poker_delete', { p_table: table }),
+
   // --- The host's controls -------------------------------------------------
 
   /** Give whoever is thinking 30 seconds, with no more time to take. */

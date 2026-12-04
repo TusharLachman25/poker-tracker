@@ -11,6 +11,7 @@ import {
   stakesText,
 } from '../poker/record';
 import { cardText, rankLabel, suitOf } from '../poker/cards';
+import { mergeLedgers } from '../merge';
 import { useStore } from '../store';
 import type { PokerEvent } from '../poker/types';
 
@@ -255,5 +256,71 @@ describe('recording an online game in the ledger', () => {
     useStore.getState().deleteSession(session.id);
     expect(useStore.getState().recordOnlineGame(session)).toBe(false);
     expect(useStore.getState().ledger.sessions.find((s) => s.id === session.id)?.deleted).toBe(true);
+  });
+
+  it('is dated by when the game ended, whichever phone files it, and whenever', () => {
+    expect(session.updatedAt).toBe(60_001);
+    const later = sessionFromTable({ ...table2, id: 'table-dated' })!;
+    expect(useStore.getState().recordOnlineGame(later)).toBe(true);
+    expect(useStore.getState().ledger.sessions.find((s) => s.id === later.id)?.updatedAt).toBe(table2.closedAt);
+  });
+});
+
+/** A second finished game, for deleting. */
+const table2 = {
+  id: 'table-2',
+  name: 'Friday game',
+  smallBlind: 5,
+  bigBlind: 10,
+  createdAt: 1_000,
+  startedAt: 1_000,
+  closedAt: 7_201_000,
+  handNo: 30,
+  entries: [
+    { playerId: 'x', name: 'X', boughtIn: 1000, cashedOut: 1500 },
+    { playerId: 'y', name: 'Y', boughtIn: 1000, cashedOut: 500 },
+  ],
+};
+
+describe('deleting a finished online game', () => {
+  it('takes a filed game out of the books, and says so in the activity log', () => {
+    const game = sessionFromTable({ ...table2, id: 'del-1' })!;
+    useStore.getState().recordOnlineGame(game);
+    useStore.getState().deleteOnlineGame(game);
+    const { ledger } = useStore.getState();
+    const gone = ledger.sessions.find((s) => s.id === game.id)!;
+    expect(gone.deleted).toBe(true);
+    expect(gone.updatedAt).toBeGreaterThan(game.updatedAt);
+    expect(ledger.activity[ledger.activity.length - 1]).toMatchObject({
+      action: 'session.delete',
+      detail: 'Deleted from the Play tab, with the game',
+    });
+  });
+
+  it('marks a game nobody has filed yet as deleted, so it never is', () => {
+    const game = sessionFromTable({ ...table2, id: 'del-2' })!;
+    expect(useStore.getState().ledger.sessions.some((s) => s.id === game.id)).toBe(false);
+    useStore.getState().deleteOnlineGame(game);
+    expect(useStore.getState().ledger.sessions.find((s) => s.id === game.id)?.deleted).toBe(true);
+    expect(useStore.getState().recordOnlineGame(game)).toBe(false);
+  });
+
+  it('stays deleted when a phone that was behind files the game late', () => {
+    const game = sessionFromTable({ ...table2, id: 'del-3' })!;
+    useStore.getState().deleteOnlineGame(game);
+    const mine = useStore.getState().ledger;
+    // Another phone never heard of the deletion and files the game now.
+    const theirs = { ...mine, sessions: [...mine.sessions.filter((s) => s.id !== game.id), { ...game }] };
+    for (const merged of [mergeLedgers(mine, theirs), mergeLedgers(theirs, mine)]) {
+      expect(merged.sessions.find((s) => s.id === game.id)?.deleted).toBe(true);
+    }
+  });
+
+  it('does nothing to a game already deleted', () => {
+    const game = sessionFromTable({ ...table2, id: 'del-4' })!;
+    useStore.getState().deleteOnlineGame(game);
+    const before = useStore.getState().ledger;
+    useStore.getState().deleteOnlineGame(game);
+    expect(useStore.getState().ledger).toBe(before);
   });
 });

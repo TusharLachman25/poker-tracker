@@ -102,6 +102,10 @@ in the payments plan, with no typing.
   results at the table, and your hand's name ("Two pair, kings and sevens").
 - Lost your phone mid-game? Sit down on another one as yourself and you get
   your seat (and your chips) back.
+- **Delete a finished game** with the bin on the Play tab (a test game, say).
+  It comes off the leaderboard, the player stats, the payments plan and
+  Sessions for everyone, and its hand history goes from the server. Anyone
+  in the group can, as with any session; payments already made stay.
 
 **The host** — whoever starts a table runs it. From the table's menu they can
 change anything as the game goes on, and only they can deal, pause or end it:

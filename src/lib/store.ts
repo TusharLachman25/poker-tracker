@@ -100,6 +100,12 @@ interface Store {
    * from the sessions stays removed.
    */
   recordOnlineGame: (session: Session) => boolean;
+  /**
+   * Take a finished online game out of the books -- Sessions, the
+   * leaderboard, the stats, the payments plan -- for everyone, whether or
+   * not it has been filed yet. (The table itself goes from the server.)
+   */
+  deleteOnlineGame: (session: Session) => void;
 
   savePayment: (payment: Payment) => void;
   deletePayment: (id: ID) => void;
@@ -348,10 +354,10 @@ export const useStore = create<Store>((set, get) => ({
   recordOnlineGame(session) {
     const ledger = get().ledger;
     if (ledger.sessions.some((s) => s.id === session.id)) return false;
+    // Keeps the date it comes with -- the game's end (see sessionFromTable).
     const next: Session = {
       ...session,
       entries: session.entries.filter((e: Entry) => e.buyIn !== 0 || e.cashOut !== 0),
-      updatedAt: Date.now(),
     };
     commitLogged(
       set,
@@ -364,6 +370,29 @@ export const useStore = create<Store>((set, get) => ({
       'Recorded from the online table',
     );
     return true;
+  },
+
+  deleteOnlineGame(session) {
+    const ledger = get().ledger;
+    const filed = ledger.sessions.find((s) => s.id === session.id);
+    if (filed?.deleted) return;
+    const gone = filed ?? session;
+    // A game not filed yet is filed as deleted, so no phone can file it
+    // later; and the deletion is dated after anything it replaces.
+    const tombstone: Session = { ...gone, deleted: true, updatedAt: Math.max(Date.now(), gone.updatedAt + 1) };
+    commitLogged(
+      set,
+      {
+        ...ledger,
+        sessions: filed
+          ? ledger.sessions.map((s) => (s.id === session.id ? tombstone : s))
+          : [...ledger.sessions, tombstone],
+      },
+      get().actor(),
+      'session.delete',
+      describeSession(gone, ledger.settings.currency),
+      'Deleted from the Play tab, with the game',
+    );
   },
 
   deleteSession(id) {

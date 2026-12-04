@@ -79,7 +79,10 @@ export function sessionFromTable(t: Finished): Session | null {
     durationMins: minutes > 0 ? minutes : undefined,
     notes: `Played online in the app · ${t.handNo} hand${t.handNo === 1 ? '' : 's'}`,
     entries,
-    updatedAt: Date.now(),
+    // Dated by the game's end, not by when a phone filed it: every phone files
+    // the very same record, and deleting the game -- later, by definition --
+    // always wins over a phone that was behind and files it late.
+    updatedAt: t.closedAt,
   };
 }
 

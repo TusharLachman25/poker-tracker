@@ -1228,3 +1228,21 @@ button.pk-empty:active { transform: scale(0.94); }
   .pk-dealer,
   .pk-blind { transition: none !important; }
 }
+
+/* --- Finished games: open the night, or delete the game -------------------- */
+
+.lb-row.pk-finished { padding: 0 4px 0 0; gap: 0; cursor: default; }
+.lb-row.pk-finished:active { background: transparent; }
+.pk-finished-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 12px 8px 12px 14px;
+  color: inherit;
+  text-decoration: none;
+}
+a.pk-finished-main:active { background: rgba(255, 255, 255, 0.03); }
+.pk-finished-delete { flex: 0 0 auto; color: var(--text-faint); }
+.pk-finished-delete:hover { color: var(--loss); }

@@ -704,6 +704,41 @@ try {
   check('the online game shows up in the standings', standings.length, 3);
   await shot(ana, '10-standings');
 
+  // --- Deleting the game afterwards -------------------------------------------------
+  await ana.page.goto(`${BASE}/#/play`, { waitUntil: 'load' });
+  const bin = await waitFor('the finished game on the Play tab', () => ana.page.$('[aria-label="Delete Main table"]'));
+  await bin.click();
+  await waitFor('the delete sheet', () => ana.page.$('.sheet'));
+  check('deleting a game asks first, saying what goes', (await sheetText(ana)).includes('off the leaderboard'), true);
+  await shot(ana, '11-delete-game');
+  await click(ana, 'Delete game', '.sheet');
+  await waitFor('the sheet to close', async () => (await ana.page.$('.sheet')) === null);
+  check(
+    'the game is gone from the server, hand history and all',
+    (await db.query('select count(*)::int as n from poker_events where table_id = $1', [tableId])).rows[0].n +
+      (await db.query('select count(*)::int as n from poker_tables where id = $1', [tableId])).rows[0].n,
+    0,
+  );
+  await waitFor('the Play tab without it', () => ana.page.evaluate(() => !document.body.textContent?.includes('Finished games')));
+  check('and from the Play tab', true, true);
+  await waitFor('the deletion in the group ledger', async () => {
+    const { rows } = await db.query(`select data from ledgers where id = upper($1)`, [GROUP]);
+    return rows[0].data.sessions.find((s) => s.id === sessionId)?.deleted === true;
+  });
+  check('and out of the group’s sessions', true, true);
+  // Ben opens the app again: opening it syncs.
+  await ben.page.goto(`${BASE}/#/`, { waitUntil: 'load' });
+  await ben.page.reload({ waitUntil: 'load' });
+  await waitFor(
+    "Ben's standings without it",
+    async () => (await ben.page.$$eval('a.lb-row .lb-name', (els) => els.length)) === 0,
+    30_000,
+  );
+  check("and off the leaderboard on everyone's phone", true, true);
+  await ben.page.goto(`${BASE}/#/play`, { waitUntil: 'load' });
+  await sleep(1_500);
+  check("and off everyone's Play tab", await ben.page.evaluate(() => !document.body.textContent?.includes('Finished games')), true);
+
   check('Realtime carried the nudges between phones', broadcasts > 0 && joins >= 3, true);
   for (const p of people) {
     const real = p.errors.filter((e) => !/Failed to load resource/.test(e) || !/400/.test(e));

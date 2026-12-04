@@ -2830,6 +2830,38 @@ begin
 end;
 $$;
 
+-- --------------------------------------------------------------------------
+-- Added in 1.6: delete a finished game -- the table and everything at it:
+-- seats, results, hand history. Taking it out of the books (Sessions, the
+-- leaderboard, the payments plan) is the app's half, in the group's ledger.
+-- Anyone in the group may, as with any session; a game still being played
+-- has to be ended first. Deleting one already gone is no error: two phones
+-- can do it at once.
+-- --------------------------------------------------------------------------
+create or replace function public.poker_delete(p_group text, p_secret text, p_table text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_ledger text;
+  v_closed timestamptz;
+begin
+  v_ledger := poker.auth(p_group, p_secret);
+  select closed_at into v_closed
+    from public.poker_tables where id = p_table and ledger_id = v_ledger
+     for update;
+  if not found then
+    return;
+  end if;
+  if v_closed is null then
+    raise exception 'End the game before deleting it';
+  end if;
+  delete from public.poker_tables where id = p_table;
+end;
+$$;
+
 revoke all on function public.poker_list(text, text) from public;
 revoke all on function public.poker_create(text, text, jsonb, text, text) from public;
 revoke all on function public.poker_view(text, text, text, text, bigint, text) from public;
@@ -2848,6 +2880,7 @@ revoke all on function public.poker_pre_action(text, text, text, text, text, int
 revoke all on function public.poker_show(text, text, text, text) from public;
 revoke all on function public.poker_extend(text, text, text, text) from public;
 revoke all on function public.poker_call_clock(text, text, text, text, text) from public;
+revoke all on function public.poker_delete(text, text, text) from public;
 
 grant execute on function public.poker_list(text, text) to anon, authenticated;
 grant execute on function public.poker_create(text, text, jsonb, text, text) to anon, authenticated;
@@ -2867,6 +2900,7 @@ grant execute on function public.poker_pre_action(text, text, text, text, text, 
 grant execute on function public.poker_show(text, text, text, text) to anon, authenticated;
 grant execute on function public.poker_extend(text, text, text, text) to anon, authenticated;
 grant execute on function public.poker_call_clock(text, text, text, text, text) to anon, authenticated;
+grant execute on function public.poker_delete(text, text, text) to anon, authenticated;
 
 -- Tell the API about the new functions straight away.
 notify pgrst, 'reload schema';
