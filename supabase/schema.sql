@@ -248,6 +248,16 @@ alter table public.poker_tables add column if not exists clock_called boolean no
 alter table public.poker_tables add column if not exists sb_seat      integer;
 alter table public.poker_tables add column if not exists bb_seat      integer;
 
+-- Added in 1.7: the rest of the board, after everyone folds -- what would
+-- have come had the hand gone on. The host chooses never, always, or when a
+-- player asks. The cards are drawn only once the hand is over, from those
+-- nobody has seen, so they can't be known early and change nothing.
+alter table public.poker_tables add column if not exists rabbit_hunt  text not null default 'never';
+alter table public.poker_tables drop constraint if exists poker_tables_rabbit_hunt_check;
+alter table public.poker_tables add constraint poker_tables_rabbit_hunt_check
+  check (rabbit_hunt in ('never', 'always', 'ask'));
+alter table public.poker_tables add column if not exists rabbit_cards integer[] not null default '{}';
+
 -- A table already open from 1.2 has no host: whoever has been sitting there
 -- longest becomes it.
 update public.poker_tables t
@@ -355,7 +365,7 @@ declare
   v_used integer[];
   v_left integer[];
 begin
-  select t.board || t.board2 || coalesce((
+  select t.board || t.board2 || t.rabbit_cards || coalesce((
            select array_agg(c)
            from public.poker_seats s, unnest(s.hole) c
            where s.table_id = p_table
@@ -856,6 +866,41 @@ begin
 end;
 $$;
 
+-- What would have come: once a hand has ended with everyone but one folded
+-- before the river, deal out the rest of the board from the cards nobody
+-- has seen. The pot is already paid, so it changes nothing; it's drawn
+-- only now, so nobody could have known it. p_by is whoever asked (null
+-- when the table always shows it). Returns whether there was anything new.
+create or replace function poker.rabbit(p_table text, p_by text)
+returns boolean
+language plpgsql
+volatile
+set search_path = public
+as $$
+declare
+  t      public.poker_tables;
+  v_card integer;
+  i      integer;
+begin
+  select * into t from public.poker_tables where id = p_table;
+  if t.phase <> 'showdown' or t.last_result->'uncontested' is null
+     or cardinality(t.board) >= 5 or cardinality(t.rabbit_cards) > 0 then
+    return false;
+  end if;
+  for i in 1..(5 - cardinality(t.board)) loop
+    v_card := poker.deal_card(p_table, null);
+    update public.poker_tables set rabbit_cards = rabbit_cards || v_card where id = p_table;
+  end loop;
+  update public.poker_tables
+     set last_result = jsonb_set(last_result, '{rabbit}', to_jsonb(rabbit_cards))
+   where id = p_table;
+  perform poker.log(p_table, jsonb_build_object(
+    'k', 'rabbit', 'name', p_by,
+    'cards', (select to_jsonb(rabbit_cards) from public.poker_tables where id = p_table)));
+  return true;
+end;
+$$;
+
 -- Everyone else folded.
 create or replace function poker.award_uncontested(p_table text)
 returns void
@@ -900,7 +945,12 @@ begin
       'names', jsonb_build_array(v_win.name),
       'hand', null,
       'run', null)) else '[]'::jsonb end
-  ), 0);
+    -- A table that always shows the rest of the board keeps the result up a
+    -- little longer, for the cards to turn over.
+  ), case when t.rabbit_hunt = 'always' and cardinality(t.board) < 5 then 2 else 0 end);
+  if t.rabbit_hunt = 'always' then
+    perform poker.rabbit(p_table, null);
+  end if;
 end;
 $$;
 
@@ -1434,7 +1484,7 @@ begin
     update public.poker_seats set in_hand = false where table_id = p_table;
     update public.poker_tables
        set phase = 'waiting', to_act = null, deadline = null, next_hand_at = null,
-           current_bet = 0, board = '{}', board2 = '{}'
+           current_bet = 0, board = '{}', board2 = '{}', rabbit_cards = '{}'
      where id = p_table;
     return false;
   end if;
@@ -1466,6 +1516,7 @@ begin
          button = v_button,
          board = '{}',
          board2 = '{}',
+         rabbit_cards = '{}',
          current_bet = big_blind,
          min_raise = case when any_raise then 1 else big_blind end,
          to_act = null,
@@ -1758,7 +1809,8 @@ as $$
   select jsonb_build_object(
            'name', name, 'smallBlind', small_blind, 'bigBlind', big_blind, 'buyIn', buy_in,
            'maxSeats', max_seats, 'turnSeconds', turn_seconds, 'anyRaise', any_raise,
-           'runTwice', run_twice, 'autoDeal', auto_deal, 'dealDelay', deal_delay)
+           'runTwice', run_twice, 'autoDeal', auto_deal, 'dealDelay', deal_delay,
+           'rabbitHunt', rabbit_hunt)
     from public.poker_tables where id = p_table
 $$;
 
@@ -1781,6 +1833,8 @@ declare
   v_any   boolean;
   v_twice boolean;
   v_auto  boolean;
+  -- An app from before 1.7 doesn't send it: never, as it was then.
+  v_rabbit text := coalesce(p->>'rabbitHunt', 'never');
 begin
   begin
     v_small := (p->>'smallBlind')::integer;
@@ -1795,6 +1849,9 @@ begin
   exception when others then
     raise exception 'Those table settings don''t look right';
   end;
+  if v_rabbit not in ('never', 'always', 'ask') then
+    raise exception 'Those table settings don''t look right';
+  end if;
 
   if v_name = '' or length(v_name) > 40 then
     raise exception 'Give the table a name of up to 40 characters';
@@ -1819,7 +1876,8 @@ begin
   return jsonb_build_object(
     'name', v_name, 'smallBlind', v_small, 'bigBlind', v_big, 'buyIn', v_buy,
     'maxSeats', v_seats, 'turnSeconds', v_turn, 'anyRaise', v_any,
-    'runTwice', v_twice, 'autoDeal', v_auto, 'dealDelay', v_delay);
+    'runTwice', v_twice, 'autoDeal', v_auto, 'dealDelay', v_delay,
+    'rabbitHunt', v_rabbit);
 end;
 $$;
 
@@ -1902,7 +1960,11 @@ begin
       'canShow', t.phase = 'showdown' and me.in_hand and me.hole is not null and not coalesce((
         select bool_or((x->>'seat')::integer = me.seat)
           from jsonb_array_elements(coalesce(t.last_result->'shown', '[]'::jsonb)
-                                    || coalesce(t.last_result->'flipped', '[]'::jsonb)) x), false));
+                                    || coalesce(t.last_result->'flipped', '[]'::jsonb)) x), false),
+      -- Everyone folded before the river, at a table that shows the rest of
+      -- the board when asked: anyone sitting here can ask.
+      'canRabbit', t.phase = 'showdown' and t.rabbit_hunt = 'ask' and t.last_result->'uncontested' is not null
+                   and cardinality(t.board) < 5 and cardinality(t.rabbit_cards) = 0);
   end if;
 
   select coalesce(jsonb_agg(e.data || jsonb_build_object('id', e.id, 'handNo', e.hand_no, 'at', poker.ms(e.at))
@@ -2047,6 +2109,7 @@ begin
                'smallBlind', t.small_blind, 'bigBlind', t.big_blind, 'buyIn', t.buy_in,
                'maxSeats', t.max_seats, 'turnSeconds', t.turn_seconds, 'createdBy', t.created_by,
                'anyRaise', t.any_raise, 'runTwice', t.run_twice, 'autoDeal', t.auto_deal,
+               'rabbitHunt', t.rabbit_hunt,
                'paused', t.paused, 'hostPlayerId', t.host_player_id, 'hostName', t.host_name,
                'createdAt', poker.ms(t.created_at), 'startedAt', poker.ms(t.started_at),
                'closedAt', poker.ms(t.closed_at), 'handNo', t.hand_no, 'phase', t.phase,
@@ -2100,13 +2163,13 @@ begin
 
   insert into public.poker_tables (
     ledger_id, name, small_blind, big_blind, buy_in, max_seats, turn_seconds,
-    any_raise, run_twice, auto_deal, deal_delay,
+    any_raise, run_twice, auto_deal, deal_delay, rabbit_hunt,
     created_by, host_player_id, host_name, host_token, host_seen)
   values (
     v_ledger, s->>'name', (s->>'smallBlind')::integer, (s->>'bigBlind')::integer,
     (s->>'buyIn')::integer, (s->>'maxSeats')::integer, (s->>'turnSeconds')::integer,
     (s->>'anyRaise')::boolean, (s->>'runTwice')::boolean, (s->>'autoDeal')::boolean,
-    (s->>'dealDelay')::integer,
+    (s->>'dealDelay')::integer, s->>'rabbitHunt',
     v_by, v_pid, v_by, v_token, now())
   returning id into v_id;
   perform poker.log(v_id, jsonb_build_object('k', 'open', 'name', v_by));
@@ -2494,6 +2557,7 @@ begin
            run_twice = (v_new->>'runTwice')::boolean,
            auto_deal = (v_new->>'autoDeal')::boolean,
            deal_delay = (v_new->>'dealDelay')::integer,
+           rabbit_hunt = v_new->>'rabbitHunt',
            small_blind = case when v_later then small_blind else (v_new->>'smallBlind')::integer end,
            big_blind = case when v_later then big_blind else (v_new->>'bigBlind')::integer end,
            any_raise = case when v_later then any_raise else (v_new->>'anyRaise')::boolean end,
@@ -2756,6 +2820,51 @@ end;
 $$;
 
 -- --------------------------------------------------------------------------
+-- Added in 1.7: after everyone folds before the river, anyone sitting at a
+-- table set to show the rest of the board "when a player asks" turns it
+-- over for everyone. The next deal waits a few seconds so people can see.
+-- --------------------------------------------------------------------------
+create or replace function public.poker_rabbit(p_group text, p_secret text, p_table text, p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  t public.poker_tables;
+  s public.poker_seats;
+begin
+  t := poker.lock(p_group, p_secret, p_table);
+  perform poker.tick(p_table);
+  s := poker.seat_of(p_table, p_token);
+  select * into t from public.poker_tables where id = p_table;
+  if t.rabbit_hunt <> 'ask' and cardinality(t.rabbit_cards) = 0 then
+    raise exception 'This table doesn''t show the rest of the board when asked';
+  end if;
+  -- A tap that lands just as the next hand is dealt.
+  if poker.in_play(t.phase) then
+    raise exception 'Too late: the next hand has started';
+  end if;
+  if t.phase <> 'showdown' or t.last_result->'uncontested' is null then
+    raise exception 'The rest of the board is only shown after a hand everyone folded';
+  end if;
+  if cardinality(t.board) >= 5 then
+    raise exception 'The whole board is already out';
+  end if;
+
+  -- Two people asking at once: the first one turns it over.
+  if poker.rabbit(p_table, s.name) then
+    update public.poker_tables
+       set next_hand_at = case when next_hand_at is not null
+                               then greatest(next_hand_at, now() + interval '4 seconds') end
+     where id = p_table;
+    perform poker.bump(p_table);
+  end if;
+  return poker.state(p_table, p_token);
+end;
+$$;
+
+-- --------------------------------------------------------------------------
 -- More time: the player whose turn it is adds a minute to their clock, as
 -- often as they like, until the host calls the clock on them.
 -- --------------------------------------------------------------------------
@@ -2881,6 +2990,7 @@ revoke all on function public.poker_show(text, text, text, text) from public;
 revoke all on function public.poker_extend(text, text, text, text) from public;
 revoke all on function public.poker_call_clock(text, text, text, text, text) from public;
 revoke all on function public.poker_delete(text, text, text) from public;
+revoke all on function public.poker_rabbit(text, text, text, text) from public;
 
 grant execute on function public.poker_list(text, text) to anon, authenticated;
 grant execute on function public.poker_create(text, text, jsonb, text, text) to anon, authenticated;
@@ -2901,6 +3011,7 @@ grant execute on function public.poker_show(text, text, text, text) to anon, aut
 grant execute on function public.poker_extend(text, text, text, text) to anon, authenticated;
 grant execute on function public.poker_call_clock(text, text, text, text, text) to anon, authenticated;
 grant execute on function public.poker_delete(text, text, text) to anon, authenticated;
+grant execute on function public.poker_rabbit(text, text, text, text) to anon, authenticated;
 
 -- Tell the API about the new functions straight away.
 notify pgrst, 'reload schema';

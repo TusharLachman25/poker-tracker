@@ -115,6 +115,12 @@ change anything as the game goes on, and only they can deal, pause or end it:
 - **Raises:** the standard minimum, or **any amount** (down to 1c, and every
   raise reopens the betting).
 - **Run it twice:** allowed or off.
+- **Show the rest of the board:** when everyone folds before the river, the
+  cards still to come can turn over anyway, faded, to show what would have
+  come: **always**, **when asked** (anyone sitting at the table gets a
+  **Show the rest** button until the next hand), or **never**. They're drawn
+  only once the hand is over, so nobody can see them early, and they change
+  nothing.
 - **Next hand:** deals itself after a pause the host picks (3–60 seconds), or
   waits for the host to tap **Deal next hand**. **Pause** stops dealing after
   the hand in play.
@@ -170,6 +176,7 @@ npm run dev          # http://localhost:5173
 | `npm test` | Unit tests for the money, stats, settle-up, ghosting and season logic, plus the online poker engine run in a real Postgres |
 | `npm run smoke` | End-to-end test through the real UI (needs `npm run preview` running) |
 | `npm run e2e:poker` | Three players at an online table in three browsers, against the real SQL (needs `npm run build` first) |
+| `npm run e2e:layout` | Tables of 2 to 9 on phones, a tablet and a laptop: checks nothing ever covers the board (needs `npm run build` first) |
 | `npm run icons` | Regenerate every icon from `public/icons/icon.svg` |
 | `npm run android:apk` | Build, sync, and produce a debug APK |
 | `npm run android:open` | Open the project in Android Studio |
@@ -305,7 +312,7 @@ moment they're dealt, so there's never a stored deck to read the turn from.
   within about 20 seconds.
 
 The host and the house rules (single blind, raises of any size, running it
-twice, who deals) are part of the same SQL. Host actions need the host's
+twice, showing the rest of the board, who deals) are part of the same SQL. Host actions need the host's
 phone or the host player's own seat; the schema file only ever adds to the
 tables, so re-running it upgrades a live project in place.
 
@@ -313,10 +320,17 @@ The engine is tested in a real Postgres (PGlite, Postgres compiled to
 WebAssembly): known hands and rules cases, a check of the hand ranking against
 a separately written brute-force evaluator on thousands of random hands, and
 a fuzz test that plays hundreds of random hands at tables with random house
-rules (odd raises, all-ins, running it twice, timeouts, people leaving
-mid-hand, rebuys, the host changing the rules mid-game) checking after every
-action that every chip is accounted for, no card is dealt twice, and each pot
--- and each half of a pot run twice -- went to the right hand.
+rules (odd raises, all-ins, running it twice, showing the rest of the board,
+timeouts, people leaving mid-hand, rebuys, the host changing the rules
+mid-game) checking after every action that every chip is accounted for, no
+card is dealt twice, and each pot -- and each half of a pot run twice -- went
+to the right hand.
+
+The table is laid out in pixels for the screen it's on (`layout.ts`): the
+seats go round the rail evenly, but never level with the board where there
+isn't room beside it, and chips and buttons take the nearest free spot in
+front of their player. `npm run e2e:layout` opens every table size on phones
+from 320px wide up to a laptop and fails if anything covers a board card.
 `FUZZ_HANDS=2000 npx vitest run supabase/tests/fuzz.test.ts` for a longer run.
 
 ### Layout
@@ -346,6 +360,7 @@ scripts/
   generate-icons.mjs
   smoke-test.mjs
   poker-e2e.mjs   Three browsers at one table, with a local stand-in for Supabase
+  poker-layout.mjs  Every table size on every screen size, checking the board stays clear
 ```
 
 ### A note on the money

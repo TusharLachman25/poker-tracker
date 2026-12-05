@@ -71,8 +71,9 @@ export async function rigDeck(db: PGlite): Promise<void> {
         delete from test_cards where id = v_id;
         return v_card;
       end if;
-      select t.board || t.board2 || coalesce((select array_agg(c) from public.poker_seats s, unnest(s.hole) c
-                                               where s.table_id = p_table), '{}')
+      select t.board || t.board2 || t.rabbit_cards
+             || coalesce((select array_agg(c) from public.poker_seats s, unnest(s.hole) c
+                           where s.table_id = p_table), '{}')
         into v_used from public.poker_tables t where t.id = p_table;
       select min(x) into v_card from generate_series(0, 51) x
        where x <> all (v_used) and x not in (select card from test_cards);
@@ -153,6 +154,7 @@ export interface MeState {
   vote: boolean | null;
   preAction: { kind: string; amount: number | null } | null;
   canShow: boolean;
+  canRabbit: boolean;
 }
 
 export interface PotResult {
@@ -174,6 +176,7 @@ export interface Settings {
   runTwice: boolean;
   autoDeal: boolean;
   dealDelay: number;
+  rabbitHunt?: 'never' | 'always' | 'ask';
 }
 
 /**
@@ -235,6 +238,9 @@ export interface TableState {
     shown: { seat: number; name: string; cards: number[]; hand: string; hand2: string | null }[];
     flipped?: { seat: number; name: string; cards: number[] }[];
     runoutFrom: number | null;
+    uncontested?: { seat: number; name: string };
+    /** What would have come, when everyone folded before the river and it was shown. */
+    rabbit?: number[];
     pots: PotResult[];
   } | null;
   log: ({ k: string; id: number; handNo: number } & Record<string, unknown>)[];
@@ -406,6 +412,13 @@ export class Table {
   /** Turn your cards over after the hand. */
   async show(seat: number): Promise<TableState> {
     return call<TableState>(this.db, 'poker_show', {
+      p_group: GROUP, p_secret: SECRET, p_table: this.id, p_token: this.token(seat),
+    });
+  }
+
+  /** Ask to see the rest of the board after everyone folded. */
+  async rabbit(seat: number): Promise<TableState> {
+    return call<TableState>(this.db, 'poker_rabbit', {
       p_group: GROUP, p_secret: SECRET, p_table: this.id, p_token: this.token(seat),
     });
   }

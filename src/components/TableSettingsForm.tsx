@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { parseMoney, toInput } from '../lib/money';
-import type { PokerSettings } from '../lib/poker/types';
+import type { PokerSettings, RabbitHunt } from '../lib/poker/types';
 import { Field } from './ui';
 
 const TIMERS = [15, 20, 30, 45, 60, 90, 120];
@@ -84,6 +84,8 @@ export function TableSettingsForm({
   const [runTwice, setRunTwice] = useState(initial.runTwice);
   const [autoDeal, setAutoDeal] = useState(initial.autoDeal);
   const [dealDelay, setDealDelay] = useState(initial.dealDelay);
+  // A database still on 1.6 can't show the rest of the board: don't offer it.
+  const [rabbit, setRabbit] = useState<RabbitHunt | undefined>(initial.rabbitHunt);
 
   const sb = single ? 0 : parseMoney(small);
   const bb = parseMoney(big);
@@ -122,6 +124,7 @@ export function TableSettingsForm({
           runTwice,
           autoDeal,
           dealDelay,
+          ...(rabbit ? { rabbitHunt: rabbit } : {}),
         });
       }}
     >
@@ -197,6 +200,28 @@ export function TableSettingsForm({
           ]}
         />
       </Rule>
+
+      {rabbit ? (
+        <Rule
+          label="Show the rest of the board"
+          hint={
+            rabbit === 'never'
+              ? 'When everyone folds before the river, the cards still to come stay unseen.'
+              : `When everyone folds before the river, ${rabbit === 'always' ? 'the cards still to come turn over anyway' : 'anyone at the table can tap Show the rest to turn over the cards still to come'}: just to see what would have happened. They change nothing.`
+          }
+        >
+          <Choice
+            label="Show the rest of the board"
+            value={rabbit}
+            onChange={setRabbit}
+            options={[
+              { value: 'never', label: 'Never' },
+              { value: 'ask', label: 'When asked' },
+              { value: 'always', label: 'Always' },
+            ]}
+          />
+        </Rule>
+      ) : null}
 
       <Rule
         label="Next hand"

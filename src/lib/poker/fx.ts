@@ -14,7 +14,7 @@ export interface Point {
   y: number;
 }
 
-/** Where things are, as percentages of the play area. */
+/** Where things are, in pixels from the top left of the play area (see layout.ts). */
 export interface Geometry {
   /** A player's name plate. */
   seat(seat: number): Point;
@@ -64,6 +64,8 @@ export const TIMING = {
   blinds: 260,
   /** Between the cards of the flop turning over. */
   flipGap: 130,
+  /** After everyone folds, before the rest of the board turns over anyway. */
+  rabbit: 450,
 };
 
 const BETTING = new Set(['preflop', 'flop', 'turn', 'river']);
@@ -183,6 +185,21 @@ export function tableFx(prev: PokerTableState | null, next: PokerTableState, geo
       }
       fx.board = { handNo: next.handNo, delays };
     }
+  }
+
+  // After a fold, the rest of the board turning over -- just to see: as
+  // the hand ends, or when someone asks.
+  const rest = next.phase === 'showdown' ? next.lastResult?.rabbit : undefined;
+  if (rest?.length && fresh.some((e) => e.k === 'rabbit' && e.handNo === next.handNo)) {
+    const from = next.lastResult!.board.length;
+    const start = streetDone ? TIMING.sweep + 60 + TIMING.rabbit : 0;
+    const delays = new Map<number, number>();
+    rest.forEach((_, i) => {
+      const delay = start + i * TIMING.flipGap;
+      delays.set(from + i, delay);
+      fx.cues.push({ delay, sound: 'flip' });
+    });
+    fx.board = { handNo: next.handNo, delays };
   }
 
   return fx;

@@ -495,6 +495,12 @@ try {
   await click(ana, 'Any amount', '.sheet [aria-label="Raises"]');
   await click(ana, 'Host deals', '.sheet [aria-label="Next hand"]');
   await ana.page.select('.sheet select[aria-label="Time to act"]', '0');
+  check(
+    'a new table keeps the rest of the board hidden after a fold',
+    await ana.page.$eval('.sheet [aria-label="Show the rest of the board"] [aria-checked="true"]', (el) => el.textContent),
+    'Never',
+  );
+  await click(ana, 'When asked', '.sheet [aria-label="Show the rest of the board"]');
   check('mid-hand, the form says the blinds wait for the next hand', (await sheetText(ana)).includes('from the next hand'), true);
   await shot(ana, '06a-settings');
   await click(ana, 'Save changes', '.sheet');
@@ -506,6 +512,7 @@ try {
     JSON.stringify({ buyIn: 1000, anyRaise: true, bigBlind: 10, smallBlind: 0 }),
   );
   check('while dealing passes to the host at once', changed.auto_deal, false);
+  check('and showing the rest of the board on request starts at once', changed.rabbit_hunt, 'ask');
   check('the host can take the time limit away', changed.turn_seconds, 0);
   check('from whoever is thinking now, too', changed.to_act !== null && changed.deadline === null, true);
   const thinkerNow = (await db.query(`select player_id from poker_seats where table_id = $1 and seat = $2`, [tableId, changed.to_act]))
@@ -555,8 +562,46 @@ try {
   await click(winner, 'Show your cards');
   await waitFor('the shown cards on another phone', async () => (await view(watcher)).seatFaces === 2);
   check('showing turns their cards over for everyone', (await view(watcher)).seatFaces, 2);
-  check('and the button goes once they have', (await winner.page.$$eval('.pk-showbar', (els) => els.length)), 0);
+  const showButtons = (p, text) =>
+    p.page.$$eval('.pk-showbar button', (els, t) => els.filter((b) => b.textContent?.includes(t)).length, text);
+  check('and the button goes once they have', await showButtons(winner, 'Show your cards'), 0);
   await shot(watcher, '06b-shown');
+
+  // Everyone folded before the flop: the board was never dealt. Anyone at
+  // the table can ask to see what would have come.
+  check('the rest of the board stays face down until someone asks', (await view(watcher)).boardCards, 0);
+  check(
+    'everyone at the table is offered it',
+    (await Promise.all(people.map((p) => showButtons(p, 'Show the rest')))).join(','),
+    '1,1,1',
+  );
+  const before = await conservation(tableId);
+  await click(watcher, 'Show the rest', '.pk-showbar');
+  await waitFor('the rest of the board on every phone', async () =>
+    (await Promise.all(people.map(view))).every((v) => v.boardCards === 5),
+  );
+  check('asking turns the whole board over, for everyone', true, true);
+  check('faded, since it was never played', await winner.page.$$eval('.pk-rabbit .pc', (els) => els.length), 5);
+  check('and saying so', (await view(winner)).status.includes('what would have come'), true);
+  await waitFor('the button gone everywhere', async () =>
+    (await Promise.all(people.map((p) => showButtons(p, 'Show the rest')))).every((n) => n === 0),
+  );
+  check('once shown, nobody is offered it again', true, true);
+  check('it changes nobody’s chips', JSON.stringify(await conservation(tableId)), JSON.stringify(before));
+  const { rows: rabbitLog } = await db.query(
+    `select data from poker_events where table_id = $1 and hand_no = 2 and data->>'k' = 'rabbit'`,
+    [tableId],
+  );
+  check('the history says who asked', rabbitLog[0]?.data.name, watcher.name);
+  const boardShown = await watcher.page.$$eval('.pk-rabbit .pc', (els) => els.map((e) => e.getAttribute('aria-label')).join());
+  const holesThen = (await db.query(`select hole from poker_seats where table_id = $1`, [tableId])).rows.flatMap((r) => r.hole ?? []);
+  check(
+    'and none of what would have come was in anyone’s hand',
+    (await db.query(`select rabbit_cards from poker_tables where id = $1`, [tableId])).rows[0].rabbit_cards.some((c) => holesThen.includes(c)),
+    false,
+  );
+  check('every phone sees the same cards', (await winner.page.$$eval('.pk-rabbit .pc', (els) => els.map((e) => e.getAttribute('aria-label')).join())), boardShown);
+  await shot(watcher, '06d-the-rest');
 
   // --- Between hands: the host deals, and only the host can end -------------------
   await sleep(4_000); // longer than the 3s pause: nothing deals itself now

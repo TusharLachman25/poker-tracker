@@ -194,6 +194,14 @@ describe('the hand history', () => {
     ]);
   });
 
+  it('says what would have come, and who asked', () => {
+    expect(describeEvent(ev({ k: 'rabbit', name: null, cards: [51, 47] }), 'USD')).toBe('Would have come: A♠︎ K♠︎');
+    expect(describeEvent(ev({ k: 'rabbit', name: 'Ben', cards: [51] }), 'USD')).toBe('Ben asked to see what would have come: A♠︎');
+    expect(describeChanges({ rabbitHunt: 'always' }, 'USD')).toBe('the rest of the board to show after a fold');
+    expect(describeChanges({ rabbitHunt: 'ask' }, 'USD')).toBe('the rest of the board to show after a fold, when asked');
+    expect(describeChanges({ rabbitHunt: 'never' }, 'USD')).toBe('the rest of the board to stay hidden after a fold');
+  });
+
   it('says what the host changed, and when it starts', () => {
     expect(describeChanges({ smallBlind: 0, bigBlind: 20, turnSeconds: 45 }, 'USD')).toBe(
       'no small blind (a single blind), the big blind to $0.20 and 45s to act',

@@ -25,6 +25,13 @@ export function describeChanges(c: Partial<PokerSettings>, currency: string): st
   if (c.runTwice !== undefined) parts.push(c.runTwice ? 'running it twice allowed' : 'no running it twice');
   if (c.autoDeal !== undefined) parts.push(c.autoDeal ? 'hands dealing themselves' : 'the host dealing each hand');
   if (c.dealDelay !== undefined) parts.push(`${c.dealDelay}s between hands`);
+  if (c.rabbitHunt !== undefined) {
+    parts.push(
+      c.rabbitHunt === 'never' ? 'the rest of the board to stay hidden after a fold'
+      : c.rabbitHunt === 'always' ? 'the rest of the board to show after a fold'
+      : 'the rest of the board to show after a fold, when asked',
+    );
+  }
   return list(parts);
 }
 
@@ -70,6 +77,8 @@ export function describeEvent(e: PokerEvent, currency: string): string {
       return `Everyone folded to ${who}`;
     case 'flip':
       return `${who} shows ${cards}`;
+    case 'rabbit':
+      return e.name ? `${e.name} asked to see what would have come: ${cards}` : `Would have come: ${cards}`;
     case 'decide':
       return 'Everyone’s all-in: run it twice?';
     case 'vote':

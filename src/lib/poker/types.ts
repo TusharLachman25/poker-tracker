@@ -29,7 +29,15 @@ export interface PokerSettings {
   runTwice: boolean;
   autoDeal: boolean;
   dealDelay: number;
+  /**
+   * After everyone folds, the rest of the board -- what would have come --
+   * never, always, or when someone at the table asks. Missing from a
+   * database still on 1.6, which never shows it.
+   */
+  rabbitHunt?: RabbitHunt;
 }
+
+export type RabbitHunt = 'never' | 'always' | 'ask';
 
 export interface PokerSeat {
   seat: number;
@@ -77,6 +85,8 @@ export interface PokerMe {
   preAction: { kind: PreAction; amount: number | null } | null;
   /** The hand's over and nobody has seen their cards: they may turn them over. */
   canShow: boolean;
+  /** Everyone folded before the river, and the table shows the rest when asked: they may ask. */
+  canRabbit?: boolean;
 }
 
 /**
@@ -110,6 +120,11 @@ export interface PokerResult {
   runoutFrom: number | null;
   /** Whoever was left when everyone else folded. */
   uncontested?: { seat: number; name: string };
+  /**
+   * After a fold before the river, the rest of the board as it would have
+   * come, once it's shown: it changes nothing.
+   */
+  rabbit?: number[];
   /**
    * Main pot first, then side pots; run twice, each one's two halves in turn.
    * Empty for a walk: everyone folded to a single blind, which went back.
@@ -222,6 +237,8 @@ export interface PokerTableSummary {
   anyRaise: boolean;
   runTwice: boolean;
   autoDeal: boolean;
+  /** Missing from a database still on 1.6. */
+  rabbitHunt?: RabbitHunt;
   paused: boolean;
   hostPlayerId: string | null;
   hostName: string | null;

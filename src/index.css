@@ -610,9 +610,9 @@ select.input { appearance: none; background-image: none; }
 }
 
 .pk-felt {
+  /* Placed and sized by the layout (layout.ts), which runs the rail through the
+     middle of the name plates. */
   position: absolute;
-  inset: 9% 9%;
-  border-radius: 50%;
   background: radial-gradient(ellipse at 50% 38%, #227353 0%, #185a40 52%, #11402e 100%);
   box-shadow:
     inset 0 0 36px rgba(0, 0, 0, 0.45),
@@ -622,26 +622,31 @@ select.input { appearance: none; background-image: none; }
     0 16px 40px rgba(0, 0, 0, 0.6);
 }
 
-/* Seats sit on the rail: placed by their centre. */
+/* Seats sit on the rail, placed by the middle of their name plate: their
+   cards above it and their label below come and go without moving it. The
+   layout sizes them, and keeps them all clear of the board. */
 .pk-seat {
   position: absolute;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 86px;
+  z-index: 4;
+  width: var(--pk-seat-w, 86px);
   transform: translate(-50%, -50%);
 }
 
 /* Cards sit just above the name plate, fully in view: at showdown they're
    what everyone is looking at. */
 .pk-seat-cards {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  z-index: 1;
   display: flex;
   gap: 3px;
-  height: 39px;
-  margin-bottom: 3px;
-  z-index: 1;
+  translate: -50% 0;
 }
+
+.pk-seat .pc-sm { --w: var(--pk-seat-card, 28px); }
+.pk-seat .pc-sm .pc-rank { font-size: calc(var(--w) * 0.5); }
+.pk-seat .pc-sm .pc-pip { width: calc(var(--w) * 0.46); height: calc(var(--w) * 0.46); }
 
 .pk-seat.mine .pk-seat-cards { display: none; }
 
@@ -652,6 +657,8 @@ select.input { appearance: none; background-image: none; }
   align-items: center;
   gap: 6px;
   width: 100%;
+  /* The layout counts on this height (PLATE_H in layout.ts). */
+  height: 42px;
   padding: 5px 7px 7px 5px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -717,7 +724,10 @@ select.input { appearance: none; background-image: none; }
 .pk-turnbar.low > i { background: var(--loss); }
 
 .pk-tag {
-  margin-top: 3px;
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  translate: -50% 0;
   padding: 2px 7px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.6);
@@ -794,22 +804,24 @@ button.pk-empty:active { transform: scale(0.94); }
   transform: translate(-50%, -50%);
 }
 
+/* The board, the pot and the news, from the board's top edge down: the
+   layout places it (top and width), and nothing else goes there. Above the
+   chips and buttons, should any ever stray on to it. */
 .pk-center {
   position: absolute;
   left: 50%;
-  top: 46%;
-  z-index: 1;
+  z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 7px;
-  width: 76%;
   text-align: center;
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
   pointer-events: none;
 }
 
 .pk-board { display: flex; gap: 4px; }
+.pk-board .pc { --w: var(--pk-board-card, 42px); }
 
 .pk-pot {
   padding: 3px 11px;
@@ -819,7 +831,7 @@ button.pk-empty:active { transform: scale(0.94); }
   font-weight: 700;
 }
 
-.pk-status { min-height: 18px; color: var(--text-dim); font-size: 12.5px; line-height: 1.45; }
+.pk-status { max-width: var(--pk-status-w, 100%); min-height: 18px; color: var(--text-dim); font-size: 12.5px; line-height: 1.45; }
 .pk-status strong { color: var(--text); font-weight: 700; }
 .pk-yours { color: var(--gold) !important; }
 .pk-result { color: var(--text); font-size: 12.5px; }
@@ -973,9 +985,13 @@ button.pk-empty:active { transform: scale(0.94); }
   font-weight: 800;
 }
 
+/* After a fold, the rest of the board as it would have come: faded, since
+   it was never played. */
+.pk-rabbit { display: flex; opacity: 0.5; filter: saturate(0.6); }
+
 /* Two boards stacked: a little smaller, so both fit with the result. */
 .pk-center-twice { gap: 5px; }
-.pk-center-twice .pc-md { --w: 36px; }
+.pk-center-twice .pk-board .pc { --w: calc(var(--pk-board-card, 42px) * 0.86); }
 
 .pk-tag-vote { color: #b3dcff; background: rgba(92, 184, 255, 0.18); }
 
@@ -1041,20 +1057,11 @@ button.pk-empty:active { transform: scale(0.94); }
 .pk-log-win { color: var(--win); font-weight: 650; }
 .pk-log-board { color: var(--text); }
 
-/* Short phones: smaller cards, so the table keeps its room. */
+/* Short phones: smaller cards in your hand and smaller buttons, so the
+   table keeps its room. (The table's own cards are sized by its layout.) */
 @media (max-height: 700px) {
-  .pc-md { --w: 36px; }
   .pc-lg { --w: 48px; }
   .pk-actions .btn { padding: 12px 6px; }
-  .pk-seat-cards { height: 34px; }
-  .pc-sm { --w: 24px; }
-  .pc-sm .pc-rank { font-size: 12px; }
-  .pc-sm .pc-pip { width: 11px; height: 11px; }
-}
-
-@media (min-width: 520px) {
-  .pc-md { --w: 48px; }
-  .pk-seat { width: 96px; }
 }
 
 /* --- Motion at the table -------------------------------------------------- */
@@ -1150,9 +1157,8 @@ button.pk-empty:active { transform: scale(0.94); }
 .pk-extend:disabled { opacity: 0.5; }
 .pk-nolimit { color: var(--text-faint); }
 
-/* Cards and chips in the air. They travel in the table's own percentages,
-   so they land on the seats at any screen size. */
-.pk-fx { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+/* Cards and chips in the air, between places the layout gives in pixels. */
+.pk-fx { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
 .pk-fly {
   position: absolute;
   left: var(--fx);

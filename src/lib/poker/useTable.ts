@@ -36,6 +36,8 @@ export interface TableHandle {
   preAction: (action: PreAction | null, amount?: number | null) => Promise<void>;
   /** Turn your cards over after the hand. */
   show: () => Promise<void>;
+  /** After everyone folded: show everyone the rest of the board. */
+  rabbit: () => Promise<void>;
   /** Another minute on your own clock. */
   extend: () => Promise<void>;
   /** Take over as host when the host has gone quiet. */
@@ -314,6 +316,7 @@ export function usePokerTable(tableId: string): TableHandle {
       [perform, sync, tableId],
     ),
     show: useCallback(() => perform((t) => pokerApi.show(sync!, tableId, t ?? '')), [perform, sync, tableId]),
+    rabbit: useCallback(() => perform((t) => pokerApi.rabbit(sync!, tableId, t ?? '')), [perform, sync, tableId]),
     extend: useCallback(() => perform((t) => pokerApi.extend(sync!, tableId, t ?? '')), [perform, sync, tableId]),
     callClock: useCallback(
       () => perform(() => pokerApi.callClock(sync!, tableId, caller())),

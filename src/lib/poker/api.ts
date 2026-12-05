@@ -139,6 +139,9 @@ export const pokerApi = {
   /** Turn your cards over after the hand. */
   show: (cfg: SyncConfig, table: string, token: string) =>
     rpc<PokerTableState>(cfg, 'poker_show', { p_table: table, p_token: token }),
+  /** After everyone folded: turn over what the rest of the board would have been. */
+  rabbit: (cfg: SyncConfig, table: string, token: string) =>
+    rpc<PokerTableState>(cfg, 'poker_rabbit', { p_table: table, p_token: token }),
 
   /** Another minute on your own clock. */
   extend: (cfg: SyncConfig, table: string, token: string) =>

@@ -16,6 +16,7 @@
     "android:open": "npx cap open android",
     "smoke": "node scripts/smoke-test.mjs",
     "e2e:poker": "node scripts/poker-e2e.mjs",
+    "e2e:layout": "node scripts/poker-layout.mjs",
     "deploy": "npm run build && node scripts/deploy-pages.mjs"
   },
   "dependencies": {

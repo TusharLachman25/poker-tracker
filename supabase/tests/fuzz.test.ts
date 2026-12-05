@@ -112,12 +112,12 @@ async function invariants(table: Table, where: string) {
   const t = (await db.query<{
     phase: string; board: number[]; board2: number[]; to_act: number | null;
     current_bet: number; big_blind: number; small_blind: number; deadline: string | null;
-    last_result: { runoutFrom: number | null } | null;
+    last_result: { runoutFrom: number | null; uncontested?: unknown; rabbit?: number[] } | null;
     turn_seconds: number; clock_called: boolean; turn_started: string | null;
-    sb_seat: number | null; bb_seat: number | null;
+    sb_seat: number | null; bb_seat: number | null; rabbit_cards: number[];
   }>(
     `select phase, board, board2, to_act, current_bet, big_blind, small_blind, deadline, last_result,
-            turn_seconds, clock_called, turn_started, sb_seat, bb_seat
+            turn_seconds, clock_called, turn_started, sb_seat, bb_seat, rabbit_cards
        from poker_tables where id = $1`,
     [table.id],
   )).rows[0];
@@ -158,7 +158,17 @@ async function invariants(table: Table, where: string) {
     expect([0, 3, 4], `${where}: where the second run started`).toContain(shared);
     expect(t.board2.slice(0, shared), `${where}: the boards don't share their start`).toEqual(t.board.slice(0, shared));
   }
-  const dealt = [...t.board, ...t.board2.slice(shared), ...seats.flatMap((s) => s.hole ?? [])];
+  // What would have come is drawn only after a hand everyone folded, and
+  // fills the board out to five.
+  if (t.rabbit_cards.length > 0) {
+    expect(t.phase, `${where}: the rest of the board mid-hand`).toBe('showdown');
+    expect(t.last_result?.uncontested, `${where}: the rest of the board after a showdown`).toBeTruthy();
+    expect(t.board.length + t.rabbit_cards.length, `${where}: the rest of the board`).toBe(5);
+    expect(t.last_result?.rabbit, `${where}: the rest of the board as shown`).toEqual(t.rabbit_cards);
+  }
+  // No card twice -- the rest of the board included, which never holds a
+  // card anyone was dealt, folded or not.
+  const dealt = [...t.board, ...t.board2.slice(shared), ...t.rabbit_cards, ...seats.flatMap((s) => s.hole ?? [])];
   expect(new Set(dealt).size, `${where}: a card was dealt twice`).toBe(dealt.length);
   for (const c of dealt) expect(c >= 0 && c < 52, `${where}: card ${c}`).toBe(true);
 
@@ -276,7 +286,9 @@ describe('random play', () => {
     let games = 0;
     let actions = 0;
     let twice = 0;
+    let rabbits = 0;
     let nextPlayer = 0;
+    const RABBIT: NonNullable<Settings['rabbitHunt']>[] = ['never', 'always', 'ask'];
 
     /**
      * Random blinds -- a single blind a quarter of the time -- with a buy-in
@@ -298,7 +310,10 @@ describe('random play', () => {
         autoDeal: chance(0.75),
         dealDelay: pick([2, 5, 10]),
         turn: pick([0, 30, 30]),
+        rabbitHunt: pick(RABBIT),
       });
+      /** Hands whose ending has been looked at already. */
+      const ended = new Set<number>();
 
       // Make the player to act run out of time. With no limit there's no
       // clock to run out until the host calls it.
@@ -446,6 +461,31 @@ describe('random play', () => {
         } else {
           await checkResult(table, v, where);
           if (v.lastResult?.twice) twice++;
+          // The first look at a hand everyone folded before the river: a
+          // table that always shows the rest has done so, and at one that
+          // shows it when asked, anyone sitting there may ask.
+          const r = v.lastResult;
+          if (r && v.phase === 'showdown' && !ended.has(r.handNo)) {
+            ended.add(r.handNo);
+            const folded = Boolean(r.uncontested) && r.board.length < 5;
+            const mode = v.settings.rabbitHunt;
+            if (folded && mode === 'always') {
+              expect(r.rabbit?.length, `${where}: always shows the rest`).toBe(5 - r.board.length);
+              rabbits++;
+            } else {
+              expect(r.rabbit, `${where}: the rest shown unasked`).toBeUndefined();
+            }
+            const askers = [...table.tokens.keys()];
+            for (const s of askers) {
+              expect((await table.view(s)).me?.canRabbit, `${where}: offered the rest`).toBe(folded && mode === 'ask');
+            }
+            if (folded && mode === 'ask' && askers.length > 0 && chance(0.6)) {
+              const after = await table.rabbit(pick(askers));
+              expect(after.lastResult?.rabbit?.length, `${where}: the rest when asked`).toBe(5 - r.board.length);
+              expect(after.lastResult?.pots, `${where}: the pots after the rest`).toEqual(r.pots);
+              rabbits++;
+            }
+          }
           // Now and then someone turns over cards nobody saw: exactly theirs.
           if (v.phase === 'showdown' && chance(0.3)) {
             const showers = [...table.tokens.keys()].filter((s) => v.seats.some((x) => x.seat === s && x.inHand));
@@ -477,6 +517,7 @@ describe('random play', () => {
               runTwice: chance(0.6),
               autoDeal: chance(0.75),
               turnSeconds: pick([0, 15, 30, 60]),
+              rabbitHunt: pick(RABBIT),
             });
             // Between hands everything applies at once.
             expect(changed.pending, where).toBeNull();
@@ -508,9 +549,14 @@ describe('random play', () => {
       expect(net, `game ${games} doesn't net to zero`).toBe(0);
     }
 
-    console.log(`fuzz: ${hands} hands, ${games} tables, ${actions} player actions, ${twice} run twice, seed ${SEED}`);
+    console.log(
+      `fuzz: ${hands} hands, ${games} tables, ${actions} player actions, ${twice} run twice, ` +
+        `${rabbits} times the rest of the board shown, seed ${SEED}`,
+    );
     // With run it twice on at most tables and players mostly saying yes, a
     // run this long should see plenty of it -- or the vote isn't working.
     if (HANDS >= 200) expect(twice).toBeGreaterThan(0);
+    // Likewise folded hands at tables that show what would have come.
+    if (HANDS >= 200) expect(rabbits).toBeGreaterThan(0);
   }, 600_000);
 });

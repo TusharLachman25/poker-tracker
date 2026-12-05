@@ -125,6 +125,36 @@ describe('what moves on the table', () => {
     expect(fx.flights.filter((f) => f.to === geo.pot)).toHaveLength(2);
   });
 
+  it('after a fold: the bets into the pot, then the rest of the board turns over, a card at a time', () => {
+    const prev = table({ phase: 'flop', board: [7, 8, 9], log: [ev({ k: 'board' })], seats: [seat(0, { bet: 20 }), seat(1), seat(2)] });
+    const result = { handNo: 1, board: [7, 8, 9], board2: [], twice: false, shown: [], runoutFrom: null, pots: [], rabbit: [10, 11] };
+    const next = later(prev, { phase: 'showdown', seats: [seat(0), seat(1), seat(2)], lastResult: result }, [
+      { k: 'fold', seat: 2 },
+      { k: 'win', seat: 0 },
+      { k: 'rabbit', name: null, cards: [10, 11] },
+    ]);
+    const fx = tableFx(prev, next, geo);
+    expect(fx.flights.filter((f) => f.to === geo.pot)).toHaveLength(1);
+    const start = TIMING.sweep + 60 + TIMING.rabbit;
+    expect([...fx.board!.delays]).toEqual([
+      [3, start],
+      [4, start + TIMING.flipGap],
+    ]);
+    expect(fx.cues.filter((c) => c.sound === 'flip')).toHaveLength(2);
+  });
+
+  it('turns the rest over straight away when someone asks for it', () => {
+    const result = { handNo: 1, board: [7, 8, 9], board2: [], twice: false, shown: [], runoutFrom: null, pots: [] };
+    const prev = table({ phase: 'showdown', board: [7, 8, 9], lastResult: result, log: [ev({ k: 'win' })] });
+    const next = later(prev, { lastResult: { ...result, rabbit: [10, 11] } }, [{ k: 'rabbit', name: 'Ana', cards: [10, 11] }]);
+    expect([...tableFx(prev, next, geo).board!.delays]).toEqual([
+      [3, 0],
+      [4, TIMING.flipGap],
+    ]);
+    // Not for a phone opening the table afterwards.
+    expect(tableFx(null, next, geo).board).toBeNull();
+  });
+
   it('a new hand: the blinds go in, then two cards each, from the player after the button', () => {
     const prev = table({ phase: 'showdown', handNo: 1, seats: [seat(0), seat(2), seat(4, { isMe: true })], log: [ev({ k: 'win' })] });
     const next = later(

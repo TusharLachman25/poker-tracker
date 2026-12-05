@@ -235,6 +235,7 @@ function TableCard({ table: t, currency }: { table: PokerTableSummary; currency:
     t.smallBlind === 0 ? 'Single blind' : null,
     t.anyRaise ? 'Any raise' : null,
     t.runTwice ? 'Run it twice' : null,
+    t.rabbitHunt === 'always' ? 'Shows the rest of the board' : t.rabbitHunt === 'ask' ? 'Rest of the board on request' : null,
     t.autoDeal ? null : 'Host deals',
   ].filter((r): r is string => r !== null);
 
@@ -431,6 +432,7 @@ function CreateTableSheet({
     runTwice: true,
     autoDeal: true,
     dealDelay: 5,
+    rabbitHunt: 'never',
   };
 
   async function create(s: PokerSettings) {
